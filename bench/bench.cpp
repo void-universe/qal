@@ -49,9 +49,24 @@ static int gen_csv(const char* path, int n, double start_px) {
     return n;
 }
 
+#ifdef _WIN32
+#include <windows.h>
 static double now_sec() {
-    return (double)clock() / (double)CLOCKS_PER_SEC;
+    static LARGE_INTEGER freq;
+    static int init = 0;
+    LARGE_INTEGER now;
+    if (!init) { QueryPerformanceFrequency(&freq); init = 1; }
+    QueryPerformanceCounter(&now);
+    return (double)now.QuadPart / (double)freq.QuadPart;
 }
+#else
+#include <time.h>
+static double now_sec() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Strategies                                                          */

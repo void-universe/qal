@@ -9,6 +9,17 @@
 #include <string.h>
 #include <math.h>
 
+/* Cache hint: pull the bar we will need in a few iterations into L1. */
+#if defined(_MSC_VER)
+#include <intrin.h>
+#define QAL_PREFETCH(p) _mm_prefetch((const char*)(p), _MM_HINT_T0)
+#elif defined(__GNUC__)
+#define QAL_PREFETCH(p) __builtin_prefetch((p), 0, 3)
+#else
+#define QAL_PREFETCH(p) ((void)0)
+#endif
+#define QAL_PREFETCH_DIST 8
+
 /**
  * @brief Constructor.
  * @param[in] s Strategy instance (borrowed, not owned).
@@ -65,6 +76,7 @@ void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg&
 
     memset(res, 0, sizeof(*res));
     trades_.clear();
+    trades_.reserve((size_t)(n / 2 + 8));   /* amortise the trade-log growth */
     tracker_init(&tr);
     if (n <= 0) return;
 
@@ -73,6 +85,8 @@ void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg&
     strategy_->warmup_bar(series[0]);      /* bar 0 must also feed the indicators */
 
     for (i = 1; i < n; i++) {
+        if (i + QAL_PREFETCH_DIST < n) QAL_PREFETCH(&series[i + QAL_PREFETCH_DIST]);
+
         /* Step 1: market orders queued on the previous bar -> fill at today's open. */
         if (pending_size != 0) {
             double fill = next_open_fill_px(pending_side, series[i].open, ecfg.slip);

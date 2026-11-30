@@ -74,29 +74,59 @@ bench/         throughput benchmark (qal_bench)
 
 ## Performance
 
-Measured with `qal_bench` (Release, MSVC 19.5, x64, 250,000 synthetic bars,
-best of 3 runs):
+Measured with qal_bench (Release, MSVC 19.5, x64, 250,000 synthetic bars,
+best of 5 runs, spread over 5 repeat runs):
 
 | Operation | Throughput | Per bar |
 | --------- | ---------- | ------- |
-| CSV load (`Series::load`) | 1.55 M bars/s | 0.65 µs |
-| Engine, hold strategy (almost no trading) | 250 M bars/s | **4.0 ns** |
-| Engine, flip every bar (max turnover, worst case) | 193 M bars/s | **5.2 ns** |
+| CSV load (Series::load) | 1.6 M bars/s | 0.63 microsecond |
+| Engine, hold strategy (almost no trading) | 245 M bars/s | **4.1 ns** |
+| Engine, flip every bar (max turnover) | 125 M bars/s | **7.9 ns** |
 
-For scale: a 5-year daily backtest (1,200 bars) runs in **~6 µs**; one million
-bars in **~5 ms**. The Python reference engine on the same data measures
-**8.3 µs/bar** (0.12 M bars/s), so this kernel is roughly **1,500× faster**
-per bar.
+For scale: a 5-year daily backtest (1,200 bars) runs in **~5 microseconds**;
+one million bars in **~8 ms**.
+
+### Cache behaviour
+
+Per bar the engine touches:
+
+`
+read   48 B   one Bar (open/high/low/close/day/vol) -> 1.33 bars per 64 B line
+write  12 B   equity curve (8 B) + position log (4 B)
+-----
+total  60 B per bar
+`
+
+At 7.9 ns/bar that is **~7.6 GB/s of read+write traffic**, i.e. close to the
+single-core streaming bandwidth of a typical desktop CPU — the engine is near
+the memory roofline, and the remaining cost is split between memory traffic and
+the two virtual calls per bar.
+
+Two cheap cache-friendly changes were measured and kept:
+
+| Variant | hold (ns/bar) | flip (ns/bar) |
+| ------- | ------------- | ------------- |
+| baseline | 4.0 | 9.1 |
+| + 	rades_.reserve() (avoids 18 reallocations / ~8 MB of copies) | 4.5 | 7.6 |
+| + software prefetch (8 bars ahead) | 4.0 | 7.5 |
+| both | 4.5 | 7.7 |
+
+High-turnover strategies gain **~15%**; low-turnover runs are inside the noise
+(the timer resolution is ~1 ms per run).
+
+A struct-of-arrays layout was also prototyped. **Pure field reads** get twice as
+fast (AoS 48 B: 2.23 ns/bar, SoA 32 B: 1.06 ns/bar on 4 M bars), but inside the
+real engine a 32-byte Bar (prices only, day moved to a cold array) improved
+the flip case only from 8.2 to 7.7 ns/bar (**~6%**), because the loop is limited
+by the trade log and virtual dispatch rather than by the bar stream. It also
+removes day from the strategy-facing Bar, so it was not adopted.
 
 Run it yourself:
 
-```bash
+`ash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
-./build/qal_bench 250000 3
-```
-
-Note that the engine cost is almost independent of turnover: the flip strategy
-trades on 100% of bars and costs only 1.3× the hold strategy.
+./build/qal_bench 250000 5
+`
 
 ## Build
 
