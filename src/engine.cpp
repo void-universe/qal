@@ -149,6 +149,13 @@ void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg&
         acc.push_back(series[i]);
         market[0] = acc;
 
+        /* Warm-up: indicators advance, but no signal is taken yet. */
+        if (i < ecfg.warmup) {
+            eq_curve[i] = E;
+            pos_log[i] = tr.pos;
+            continue;
+        }
+
         BookTarget book;
         strategy_->on_bar(series[i].ts, market, &book);
 
