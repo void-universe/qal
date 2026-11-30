@@ -25,6 +25,7 @@ set(QAL_HEADERS
     include/qal/exec.h
     include/qal/metrics.h
     include/qal/data.h
+    include/qal/ta.h
     include/qal/engine.h
     include/qal/qal.h
 )
@@ -35,6 +36,7 @@ set(QAL_SOURCES
     src/exec.cpp
     src/metrics.cpp
     src/data.cpp
+    src/ta.cpp
     src/strategy.cpp
 )
 
@@ -56,4 +58,25 @@ option(QAL_BUILD_BENCH "Build the qal_bench throughput benchmark" ON)
 if(QAL_BUILD_BENCH)
     add_executable(qal_bench bench/bench.cpp)
     target_link_libraries(qal_bench PRIVATE qal)
+endif()
+
+# Sample strategies (generic textbook rules, no proprietary logic)
+option(QAL_BUILD_SAMPLES "Build the sample strategies" ON)
+if(QAL_BUILD_SAMPLES)
+    set(SAMPLE_SOURCES
+        samples/ma_cross.cpp
+        samples/breakout.cpp
+        samples/rsi_reversal.cpp
+        samples/sample_common.h
+    )
+    add_executable(qal_sample_ma samples/ma_cross.cpp)
+    target_link_libraries(qal_sample_ma PRIVATE qal)
+
+    add_executable(qal_sample_breakout samples/breakout.cpp)
+    target_link_libraries(qal_sample_breakout PRIVATE qal)
+
+    add_executable(qal_sample_rsi samples/rsi_reversal.cpp)
+    target_link_libraries(qal_sample_rsi PRIVATE qal)
+
+    source_group("Samples" FILES ${SAMPLE_SOURCES})
 endif()

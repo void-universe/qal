@@ -42,6 +42,12 @@ public:
      */
     bool load(const char* path);
 
+    /**
+     * @brief Replace the contents from an in-memory vector (copies the bars).
+     * @param[in] bars Bars to copy; their days are kept alongside.
+     */
+    void assign(const std::vector<Bar>& bars);
+
     /** @return Number of bars. */
     int size() const { return (int)bars_.size(); }
 

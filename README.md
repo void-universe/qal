@@ -65,11 +65,67 @@ include/qal/
   exec.h       slippage and next-open fill price
   metrics.h    max drawdown, Sharpe
   data.h       Series (RAII bar container, CSV loader)
+  ta.h         TA: SMA, EMA, ATR, RSI, channels, stdev, MACD
   engine.h     Engine, TradeRec, BtResult
   qal.h        umbrella header
 src/           one .cpp per header
 tests/         unit + golden tests (no external framework)
 bench/         throughput benchmark (qal_bench)
+samples/       three generic textbook strategies
+```
+
+## Technical indicators
+
+`TA` computes indicators on a whole `Series` and returns one value per bar,
+with `NaN` during the warm-up window so callers can simply skip it:
+
+```cpp
+Series series;
+series.load("bars.csv");
+
+std::vector<double> fast, slow;
+TA::sma(series, 20, fast);      // NaN, NaN, ..., value, value
+TA::sma(series, 60, slow);
+
+for (int i = 0; i < series.size(); ++i) {
+    if (fast[i] != fast[i] || slow[i] != slow[i]) continue;  // NaN
+    // use fast[i] / slow[i]
+}
+```
+
+| Indicator | Signature |
+| --------- | --------- |
+| Simple MA | `TA::sma(series, period, out)` |
+| Exponential MA | `TA::ema(series, period, out)` |
+| True range | `TA::true_range(series, out)` |
+| Average true range (Wilder) | `TA::atr(series, period, out)` |
+| RSI (Wilder) | `TA::rsi(series, period, out)` |
+| Rolling highest high | `TA::highest(series, period, out)` |
+| Rolling lowest low | `TA::lowest(series, period, out)` |
+| Rolling std dev | `TA::stdev(series, period, out)` |
+| MACD | `TA::macd(series, fast, slow, signal, macd, sig, hist)` |
+
+## Samples
+
+Three small, generic strategies live in `samples/`. They contain no proprietary
+logic — just textbook rules — and show how to wire `TA` output into a strategy:
+
+| Sample | Rule |
+| ------ | ---- |
+| `qal_sample_ma` | SMA(20) / SMA(60) crossover, long or short |
+| `qal_sample_breakout` | Donchian 55-bar channel breakout, exit at the mid |
+| `qal_sample_rsi` | RSI(14): long after leaving oversold, short after overbought |
+
+```bash
+./build/qal_sample_ma  bars.csv
+./build/qal_sample_breakout bars.csv
+./build/qal_sample_rsi bars.csv
+```
+
+Each prints one line:
+
+```
+bars=1200  trades=84  final_equity=1034210.55  cagr=12.80%  mdd=-9.40%  sharpe=1.21
 ```
 
 ## Performance

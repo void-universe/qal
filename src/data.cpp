@@ -17,6 +17,14 @@ Series::Series(const char* path) {
     load(path);
 }
 
+/**
+ * @brief Replace the contents from an in-memory vector.
+ * @param[in] bars Bars to copy (days are derived from their day field).
+ */
+void Series::assign(const std::vector<Bar>& bars) {
+    bars_ = bars;
+}
+
 /** @brief Release the bars (handled by std::vector). */
 Series::~Series() {
 }

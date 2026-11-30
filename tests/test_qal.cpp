@@ -15,6 +15,7 @@
  * bar's open, never the decision bar's close.
  */
 #include "../include/qal/qal.h"
+#include "../include/qal/ta.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -157,6 +158,89 @@ static void test_series_load() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Technical indicators                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Build a 5-bar series: open=i, high=i+1, low=i-1, close=i.
+ * True range is then 2 on every bar, which makes every expectation
+ * hand-checkable.
+ */
+static void make_ta_series(Series* s) {
+    std::vector<Bar> bars;
+    int i;
+    for (i = 1; i <= 5; i++) {
+        Bar b;
+        b.day = 20260100 + i;
+        b.open = (double)i;
+        b.high = (double)i + 1.0;
+        b.low = (double)i - 1.0;
+        b.close = (double)i;
+        b.vol = 0.0;
+        bars.push_back(b);
+    }
+    s->assign(bars);
+}
+
+static void test_ta() {
+    Series s;
+    std::vector<double> v;
+    make_ta_series(&s);
+
+    /* SMA(3) over 1..5 -> NaN, NaN, 2, 3, 4 */
+    TA::sma(s, 3, v);
+    CHECK(v.size() == 5);
+    CHECK(v[0] != v[0]);
+    CHECK(v[1] != v[1]);
+    CHECK_NEAR(v[2], 2.0, 1e-12);
+    CHECK_NEAR(v[3], 3.0, 1e-12);
+    CHECK_NEAR(v[4], 4.0, 1e-12);
+
+    /* EMA(3) seeded with the SMA -> 2, then 3, then 4 (alpha = 0.5) */
+    TA::ema(s, 3, v);
+    CHECK(v[1] != v[1]);
+    CHECK_NEAR(v[2], 2.0, 1e-12);
+    CHECK_NEAR(v[3], 3.0, 1e-12);
+    CHECK_NEAR(v[4], 4.0, 1e-12);
+
+    /* Rolling highest high / lowest low over 3 bars */
+    TA::highest(s, 3, v);
+    CHECK_NEAR(v[2], 4.0, 1e-12);
+    CHECK_NEAR(v[4], 6.0, 1e-12);
+    TA::lowest(s, 3, v);
+    CHECK_NEAR(v[2], 0.0, 1e-12);
+    CHECK_NEAR(v[4], 2.0, 1e-12);
+
+    /* True range is 2 on every bar; ATR(2) stays at 2 as well */
+    TA::true_range(s, v);
+    CHECK_NEAR(v[0], 2.0, 1e-12);
+    CHECK_NEAR(v[4], 2.0, 1e-12);
+    TA::atr(s, 2, v);
+    CHECK(v[0] != v[0]);
+    CHECK_NEAR(v[1], 2.0, 1e-12);
+    CHECK_NEAR(v[4], 2.0, 1e-12);
+
+    /* RSI(2) on an up-down series: closes 1,2,3,2,3 -> 100, 50, 75 */
+    {
+        std::vector<Bar> zig;
+        const double closes[5] = {1.0, 2.0, 3.0, 2.0, 3.0};
+        int k;
+        for (k = 0; k < 5; k++) {
+            Bar b;
+            b.day = 20260100 + k;
+            b.open = b.high = b.low = b.close = closes[k];
+            b.vol = 0.0;
+            zig.push_back(b);
+        }
+        s.assign(zig);
+    }
+    TA::rsi(s, 2, v);
+    CHECK_NEAR(v[2], 100.0, 1e-9);
+    CHECK_NEAR(v[3], 50.0, 1e-9);
+    CHECK_NEAR(v[4], 75.0, 1e-9);
+}
+
+/* ------------------------------------------------------------------ */
 /* Golden backtests                                                    */
 /* ------------------------------------------------------------------ */
 
@@ -280,6 +364,7 @@ int main() {
     test_tracker_reverse();
     test_metrics();
     test_series_load();
+    test_ta();
     test_golden_buy_once_no_cost();
     test_golden_buy_once_with_slip();
     test_no_lookahead();
