@@ -90,7 +90,7 @@ void Portfolio::run(Strategy* strat, double target_vol, PortfolioResult* res) {
 
     for (cit = counts.begin(); cit != counts.end(); ++cit) {
         const int day = cit->first;
-        if (cit->second < (int)impl_->series.size()) continue;   /* keep full days */
+        if (cit->second < 2) continue;   /* a day needs at least two legs */
 
         const double eq_before = impl_->mark(day);
 
