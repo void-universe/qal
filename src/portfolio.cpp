@@ -103,7 +103,7 @@ void Portfolio::run(Strategy* strat, double target_vol, PortfolioResult* res) {
             for (j = from; j < n; j++) mean += pnl_hist[j];
             mean /= (double)(n - from);
             for (j = from; j < n; j++) var += (pnl_hist[j] - mean) * (pnl_hist[j] - mean);
-            var /= (double)(n - from);
+            var /= (n - from > 1) ? (double)(n - from - 1) : 1.0;
             const double vol = sqrt(var) * sqrt(252.0);
             if (vol > 1e-9) {
                 scale = target_vol / vol;
@@ -156,7 +156,9 @@ void Portfolio::run(Strategy* strat, double target_vol, PortfolioResult* res) {
         }
 
         const double eq_after = impl_->mark(day);
-        pnl_hist.push_back(eq_after - prev_eq);
+        /* Vol targeting must look at *returns*: a scale computed from absolute
+         * P&L (yuan) is dimensionally wrong and pins the book at the clip floor. */
+        pnl_hist.push_back(prev_eq > 0.0 ? (eq_after - prev_eq) / prev_eq : 0.0);
         eq_hist.push_back(eq_after);
         prev_eq = eq_after;
     }

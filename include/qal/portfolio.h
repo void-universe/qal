@@ -52,7 +52,7 @@ public:
     /** @brief Human-readable names, for reporting only. */
     void set_names(const std::vector<std::string>& names) { names_ = names; }
 
-    /** @return Daily PnL of the book (one value per processed day). */
+    /** @return Daily **returns** of the book (fraction, one per processed day). */
     const std::vector<double>& daily_pnl() const { return daily_pnl_; }
 
 private:
