@@ -45,23 +45,21 @@ cmake -S . -B build-vs -G "Visual Studio 17 2022" -A x64
 
 ## Minimal example
 
+A strategy is asked once per bar and returns the **target book** for that bar.
+For a single instrument the universe has one element:
+
 ```cpp
 #include "qal/qal.h"
 
 class MyStrategy : public Strategy {
 public:
-    void init(const StrategyCfg&) {}
-    void warmup_bar(const Bar&) {}
-
-    int on_bar(const Bar& bar, int position, double equity, Order* out, int max_orders) {
-        if (position != 0 || max_orders < 1) return 0;
-        out[0].side = SIDE_BUY;
-        out[0].offset = OFFSET_OPEN;
-        out[0].size = 1;
-        out[0].type = TYPE_MARKET;
-        out[0].price = 0.0;
-        out[0].lever = 1.0;
-        return 1;
+    void on_bar(Timestamp now, const std::vector<Series>& market, BookTarget* out) {
+        (void)now;
+        LegTarget leg;
+        leg.id = 0;           // universe index
+        leg.dir = +1;         // long
+        leg.weight = 1.0;     // full risk budget
+        out->legs.assign(1, leg);
     }
 };
 
@@ -73,8 +71,6 @@ int main() {
     EngineCfg   ecfg = {100000.0, 0.00012, 0.00015, 21, 0.0};
 
     MyStrategy strat;
-    strat.init(scfg);
-
     std::vector<double> eq(series.size() + 1);
     std::vector<int>    pos(series.size() + 1);
     BtResult res;
@@ -87,48 +83,8 @@ int main() {
 }
 ```
 
-## Minimal cross-sectional example
-
-Single-series strategies use `Engine`; books of many instruments use
-`Portfolio`. You supply, for each day, the target direction and weight of every
-instrument — the portfolio handles sizing, fills, fees and the aggregated P&L:
-
-```cpp
-std::map<std::string, Series> market;          // "P0" .. "P7" -> bars
-std::map<std::string, LegSpec> specs;          // ct_val, margin, lot_sz, max_lots
-std::vector<BookTarget> books;
-
-for (int d = 20; d < n; d++) {                 // 20-bar momentum
-    std::vector<std::pair<double, std::string> > rank;
-    for (int k = 0; k < prods; k++)
-        rank.push_back(std::make_pair(
-            market[names[k]][d].close / market[names[k]][d - 20].close - 1.0,
-            names[k]));
-    std::sort(rank.begin(), rank.end());
-
-    BookTarget book;
-    book.day = day[d];
-    for (int k = 0; k < prods; k++) {
-        LegTarget leg;
-        leg.prod   = names[k];
-        leg.dir    = 0;
-        leg.weight = 0.0;
-        book.legs.push_back(leg);
-    }
-    book.legs[index_of(rank.back().second)].dir   = +1;   // long the best
-    book.legs[index_of(rank.back().second)].weight = 1.0;
-    book.legs[index_of(rank.front().second)].dir   = -1;  // short the worst
-    book.legs[index_of(rank.front().second)].weight = 1.0;
-    books.push_back(book);
-}
-
-Portfolio book(books, market, specs, ecfg);
-PortfolioResult res;
-book.run(0.0, &res);        // 0 = no volatility targeting
-```
-
-A complete, runnable version (8 synthetic instruments, deterministic bars) is in
-[`samples/cross_section`](samples/cross_section).
+The driver sizes the position from the leg weight (`equity * (lev / margin) *
+weight`), and fills any direction change at the **next bar's open ± slippage**.
 
 ## API at a glance
 
@@ -155,14 +111,18 @@ Generic textbook rules, no proprietary logic. Each one appends the bar in
 current bar can leak into a decision:
 
 ```cpp
-void warmup_bar(const Bar& bar) {
-    series_.push_back(bar);
-    fast_.update(bar.close);
-}
-int on_bar(const Bar& bar, ...) {
-    if (!fast_.ready()) return 0;
-    const double ma = fast_.value();   // value as of this bar
-    ...
+void on_bar(Timestamp now, const std::vector<Series>& market, BookTarget* out) {
+    (void)now;
+    const Series& s = market[0];          // single instrument
+    while (seen_ < s.size()) {            // feed only the new bars
+        fast_.update(s[seen_].close);
+        seen_++;
+    }
+    LegTarget leg;
+    leg.id = 0;
+    leg.dir = fast_.ready() ? +1 : 0;     // target long when ready
+    leg.weight = 1.0;
+    out->legs.assign(1, leg);
 }
 ```
 

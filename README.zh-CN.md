@@ -41,23 +41,20 @@ cmake -S . -B build-vs -G "Visual Studio 17 2022" -A x64
 
 ## 最小示例
 
+策略每根 bar 被调用一次，返回该 bar 的**目标持仓**。单品种就是池子大小为 1：
+
 ```cpp
 #include "qal/qal.h"
 
 class MyStrategy : public Strategy {
 public:
-    void init(const StrategyCfg&) {}
-    void warmup_bar(const Bar&) {}
-
-    int on_bar(const Bar& bar, int position, double equity, Order* out, int max_orders) {
-        if (position != 0 || max_orders < 1) return 0;
-        out[0].side = SIDE_BUY;
-        out[0].offset = OFFSET_OPEN;
-        out[0].size = 1;
-        out[0].type = TYPE_MARKET;
-        out[0].price = 0.0;
-        out[0].lever = 1.0;
-        return 1;
+    void on_bar(Timestamp now, const std::vector<Series>& market, BookTarget* out) {
+        (void)now;
+        LegTarget leg;
+        leg.id = 0;           // 池子下标
+        leg.dir = +1;         // 做多
+        leg.weight = 1.0;     // 用满风险预算
+        out->legs.assign(1, leg);
     }
 };
 
@@ -69,8 +66,6 @@ int main() {
     EngineCfg   ecfg = {100000.0, 0.00012, 0.00015, 21, 0.0};
 
     MyStrategy strat;
-    strat.init(scfg);
-
     std::vector<double> eq(series.size() + 1);
     std::vector<int>    pos(series.size() + 1);
     BtResult res;
@@ -82,6 +77,8 @@ int main() {
            res.equity_final, res.sharpe, res.mdd * 100.0);
 }
 ```
+
+引擎按 `权益 × (lev / margin) × weight` 定手，方向变化在**下一根开盘 ± 滑点**成交。
 
 ## 最小截面示例
 

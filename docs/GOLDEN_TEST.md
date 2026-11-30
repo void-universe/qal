@@ -10,13 +10,15 @@ day        open high low  close
 20260108   103  105  102  104
 ```
 
-A toy strategy buys one lot as soon as it is flat. The engine queues the order
-on bar 1 and fills it at bar 2's **open (102)**, then liquidates at the last
-close (104). With `ct_val = 1` and no costs:
+A toy strategy always targets a long position. It queues the target on bar 1,
+the engine fills it at bar 2's **open (102)**, then liquidates at the last close
+(104). Sizing uses `lots = equity * (lev / margin) / (price * ct_val)`; with
+`cap = 1020`, `lev = 1`, `margin = 1`, `ct_val = 1` that is 10 lots:
 
 ```
-PnL    = (104 - 102) * 1 lot * 1 = 2
-equity = 100000 + 2 = 100002
+lots   = 1020 / 102                     = 10
+PnL    = (104 - 102) * 10 lots * 1      = 20
+equity = 1020 + 20                      = 1040
 ```
 
 Adding slippage of 10 bps per side gives:
@@ -24,7 +26,7 @@ Adding slippage of 10 bps per side gives:
 ```
 entry 102 * 1.001 = 102.102
 exit  104 * 0.999 = 103.896
-equity = 100000 + (103.896 - 102.102) = 100001.794
+equity = 1020 + 10 * (103.896 - 102.102) = 1037.94
 ```
 
 ## What the test pins down
@@ -34,8 +36,8 @@ equity = 100000 + (103.896 - 102.102) = 100001.794
 | entry fill price is 102 (bar 2 open), not 101 (bar 1 close) | no look-ahead |
 | exit fill price is 104 (last close) | end-of-series liquidation works |
 | `trades == 2`, `roundtrips == 1` | bookkeeping matches the expectations |
-| `equity == 100002` exactly | the whole accounting chain is consistent |
-| slippage case equals `100001.794` | costs are applied on both sides |
+| `equity == 1040` exactly | the whole accounting chain is consistent |
+| slippage case equals `1037.94` | costs are applied on both sides |
 
 The `Recorder` test additionally asserts that a strategy is only ever handed
 bars in order, up to the current one.
