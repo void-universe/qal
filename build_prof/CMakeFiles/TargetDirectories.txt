@@ -1,6 +1,0 @@
-D:/data/github/qal/build_prof/CMakeFiles/qal.dir
-D:/data/github/qal/build_prof/CMakeFiles/qal_tests.dir
-D:/data/github/qal/build_prof/CMakeFiles/qal_bench.dir
-D:/data/github/qal/build_prof/CMakeFiles/test.dir
-D:/data/github/qal/build_prof/CMakeFiles/edit_cache.dir
-D:/data/github/qal/build_prof/CMakeFiles/rebuild_cache.dir

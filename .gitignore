@@ -1,6 +1,6 @@
 # build outputs
 build/
-build-*/
+build*/
 out/
 docs/html/
 docs/latex/
