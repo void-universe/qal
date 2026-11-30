@@ -78,24 +78,35 @@ void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg&
         if (has_pending) {
             const int cur_dir = (tr.pos > 0) ? 1 : (tr.pos < 0 ? -1 : 0);
             if (pending_dir != cur_dir) {
-                const double px = next_open_fill_px(pending_dir >= 0 ? SIDE_BUY : SIDE_SELL,
-                                                    series[i].open, ecfg.slip);
                 const double eq_size = ecfg.cap + (E - ecfg.cap) * ecfg.reinvest;
-                int lots = lots_from_weight(eq_size, scfg.lev, scfg.margin_ratio,
-                                            pending_weight, px, scfg.ct_val,
-                                            scfg.lot_sz, scfg.max_sz);
-                const int target = pending_dir * lots;
-                const int delta = target - tr.pos;
-                if (delta != 0) {
-                    const int side = delta > 0 ? SIDE_BUY : SIDE_SELL;
+                /* Close the existing position first (its own fill and fee). */
+                if (tr.pos != 0) {
+                    const int side = tr.pos > 0 ? SIDE_SELL : SIDE_BUY;
+                    const int sz = tr.pos > 0 ? tr.pos : -tr.pos;
                     const double fill = next_open_fill_px(side, series[i].open, ecfg.slip);
-                    const int sz = delta > 0 ? delta : -delta;
                     const double pnl = tracker_execute(&tr, side, sz, fill, scfg.ct_val,
                                                        1.0, ecfg.fee);
                     total_fee += (double)sz * fill * scfg.ct_val * ecfg.fee;
                     E += pnl;
                     add_trade(series[i].day, i, side, sz, fill, pnl);
-                    if (tr.pos == 0) roundtrips++;
+                    roundtrips++;
+                }
+                /* Then open the new direction (a second fill, like the Python engine). */
+                if (pending_dir != 0 && tr.pos == 0) {
+                    const int dir = pending_dir;
+                    const double px = next_open_fill_px(dir > 0 ? SIDE_BUY : SIDE_SELL,
+                                                        series[i].open, ecfg.slip);
+                    const int lots = lots_from_weight(eq_size, scfg.lev, scfg.margin_ratio,
+                                                      pending_weight, px, scfg.ct_val,
+                                                      scfg.lot_sz, scfg.max_sz);
+                    if (lots > 0) {
+                        const int side = dir > 0 ? SIDE_BUY : SIDE_SELL;
+                        const double pnl = tracker_execute(&tr, side, lots, px, scfg.ct_val,
+                                                           1.0, ecfg.fee);
+                        total_fee += (double)lots * px * scfg.ct_val * ecfg.fee;
+                        E += pnl;
+                        add_trade(series[i].day, i, side, lots, px, pnl);
+                    }
                 }
             }
             has_pending = false;
