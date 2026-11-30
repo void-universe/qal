@@ -2,9 +2,9 @@
  * @file  rsi_reversal.cpp
  * @brief Sample strategy: RSI mean reversion, computed incrementally.
  */
-#include "sample_common.h"
+#include "../sample_common.h"
 
-#include "../include/qal/ta_stream.h"
+#include "../../include/qal/ta_stream.h"
 
 /** @brief RSI(14): buy after leaving oversold, sell after leaving overbought. */
 class RsiReversal : public Strategy {

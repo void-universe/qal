@@ -9,9 +9,9 @@
  *   factor = 20-bar momentum   (close / close[20] - 1)
  *   book   = long the top 2, short the bottom 2, equal weights
  */
-#include "sample_common.h"
+#include "../sample_common.h"
 
-#include "../include/qal/portfolio.h"
+#include "../../include/qal/portfolio.h"
 
 #include <math.h>
 #include <string>

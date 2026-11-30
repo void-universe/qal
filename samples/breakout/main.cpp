@@ -7,9 +7,9 @@
  * That keeps the rule causal: nothing from the current bar leaks into the
  * threshold it is compared against.
  */
-#include "sample_common.h"
+#include "../sample_common.h"
 
-#include "../include/qal/ta_stream.h"
+#include "../../include/qal/ta_stream.h"
 
 /** @brief Break out of a 55-bar channel; exit at the mid channel. */
 class Breakout : public Strategy {

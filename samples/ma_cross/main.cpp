@@ -6,9 +6,9 @@
  * the strategy's own Series and advances two streaming SMAs, so the signal in
  * on_bar() only ever uses data up to the current bar.
  */
-#include "sample_common.h"
+#include "../sample_common.h"
 
-#include "../include/qal/ta_stream.h"
+#include "../../include/qal/ta_stream.h"
 
 /** @brief SMA(20) / SMA(60) crossover, long or short. */
 class MaCross : public Strategy {

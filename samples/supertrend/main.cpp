@@ -5,9 +5,9 @@
  * The indicator state advances with each bar, exactly like a live feed: the
  * trend in on_bar() is the value as of the current bar only.
  */
-#include "sample_common.h"
+#include "../sample_common.h"
 
-#include "../include/qal/ta_stream.h"
+#include "../../include/qal/ta_stream.h"
 
 /** @brief Long while the SuperTrend is up, short while it is down. */
 class SuperTrendSample : public Strategy {

@@ -69,26 +69,26 @@ endif()
 option(QAL_BUILD_SAMPLES "Build the sample strategies" ON)
 if(QAL_BUILD_SAMPLES)
     set(SAMPLE_SOURCES
-        samples/ma_cross.cpp
-        samples/breakout.cpp
-        samples/rsi_reversal.cpp
-        samples/supertrend.cpp
-        samples/cross_section.cpp
+        samples/ma_cross/main.cpp
+        samples/breakout/main.cpp
+        samples/rsi_reversal/main.cpp
+        samples/supertrend/main.cpp
+        samples/cross_section/main.cpp
         samples/sample_common.h
     )
-    add_executable(qal_sample_ma samples/ma_cross.cpp)
+    add_executable(qal_sample_ma samples/ma_cross/main.cpp)
     target_link_libraries(qal_sample_ma PRIVATE qal)
 
-    add_executable(qal_sample_breakout samples/breakout.cpp)
+    add_executable(qal_sample_breakout samples/breakout/main.cpp)
     target_link_libraries(qal_sample_breakout PRIVATE qal)
 
-    add_executable(qal_sample_rsi samples/rsi_reversal.cpp)
+    add_executable(qal_sample_rsi samples/rsi_reversal/main.cpp)
     target_link_libraries(qal_sample_rsi PRIVATE qal)
 
-    add_executable(qal_sample_supertrend samples/supertrend.cpp)
+    add_executable(qal_sample_supertrend samples/supertrend/main.cpp)
     target_link_libraries(qal_sample_supertrend PRIVATE qal)
 
-    add_executable(qal_sample_cross_section samples/cross_section.cpp)
+    add_executable(qal_sample_cross_section samples/cross_section/main.cpp)
     target_link_libraries(qal_sample_cross_section PRIVATE qal)
 
     source_group("Samples" FILES ${SAMPLE_SOURCES})
