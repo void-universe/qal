@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"D:/data/github/qal/build_prof/cmake_install.cmake"
+	],
+	"Parallel" : false
+}
