@@ -1,16 +1,13 @@
 /**
  * @file  cross_section.cpp
- * @brief Sample: a cross-sectional multi-factor book over synthetic instruments.
+ * @brief Sample: a cross-sectional momentum book over synthetic instruments.
  *
- * Everything here is fake on purpose: the instruments ("AA" .. "HH") and their
- * bars are generated deterministically, and the factors are two arbitrary
- * numbers, so the sample demonstrates the mechanics without carrying any real
- * signal.
+ * Everything is fake on purpose: the instruments ("P0".."P7") and their bars are
+ * generated deterministically, so the sample shows the mechanics without
+ * carrying any real signal.
  *
- *   factor 1 = 20-bar momentum          (close / close[20] - 1)
- *   factor 2 = 10-bar reversal          -(close / close[10] - 1)
- *   score    = 0.5 * z(factor 1) + 0.5 * z(factor 2)
- *   book     = long the top 2, short the bottom 2, equal weights
+ *   factor = 20-bar momentum   (close / close[20] - 1)
+ *   book   = long the top 2, short the bottom 2, equal weights
  */
 #include "sample_common.h"
 
@@ -33,8 +30,7 @@ static void make_bars(int idx, std::vector<Bar>* out) {
         Bar b;
         seed = seed * 1103515245u + 12345u;
         const double u = ((seed >> 16) & 0x7fff) / 32767.0;
-        const double ret = drift + (u - 0.5) * 0.02;
-        const double close = px * (1.0 + ret);
+        const double close = px * (1.0 + drift + (u - 0.5) * 0.02);
         b.day = 20260101 + i;
         b.open = px;
         b.high = (px > close ? px : close) * 1.004;
@@ -61,6 +57,7 @@ int main() {
         snprintf(name, sizeof(name), "P%d", i);
         names.push_back(name);
         smap[name] = series[i];
+
         LegSpec sp;
         sp.ct_val = 10.0;
         sp.margin_ratio = 0.12;
@@ -69,46 +66,20 @@ int main() {
         specs[name] = sp;
     }
 
-    /* Build the daily books from the two fake factors. */
+    /* Daily books from a single cross-sectional momentum factor. */
     std::vector<BookTarget> books;
-    const int warmup = 20;
-    for (d = warmup; d < kBars; d++) {
+    const int lookback = 20;
+    for (d = lookback; d < kBars; d++) {
         std::vector<double> score(kProds, 0.0);
-        double mu1 = 0.0, mu2 = 0.0, sd1 = 1.0, sd2 = 1.0;
-        int k;
-
-        for (k = 0; k < kProds; k++) {
-            const double c = series[k][d].close;
-            const double f1 = c / series[k][d - 20].close - 1.0;
-            const double f2 = -(c / series[k][d - 10].close - 1.0);
-            score[k] = f1 * 1e6 + f2;      /* temporary, replaced by z-scores below */
-            mu1 += f1; mu2 += f2;
-        }
-        mu1 /= kProds; mu2 /= kProds;
-        {
-            double v1 = 0.0, v2 = 0.0;
-            for (k = 0; k < kProds; k++) {
-                const double c = series[k][d].close;
-                const double f1 = c / series[k][d - 20].close - 1.0;
-                const double f2 = -(c / series[k][d - 10].close - 1.0);
-                v1 += (f1 - mu1) * (f1 - mu1);
-                v2 += (f2 - mu2) * (f2 - mu2);
-            }
-            sd1 = sqrt(v1 / kProds); if (sd1 < 1e-12) sd1 = 1.0;
-            sd2 = sqrt(v2 / kProds); if (sd2 < 1e-12) sd2 = 1.0;
-            for (k = 0; k < kProds; k++) {
-                const double c = series[k][d].close;
-                const double f1 = c / series[k][d - 20].close - 1.0;
-                const double f2 = -(c / series[k][d - 10].close - 1.0);
-                score[k] = 0.5 * (f1 - mu1) / sd1 + 0.5 * (f2 - mu2) / sd2;
-            }
-        }
-
-        /* Rank: long the top 2, short the bottom 2. */
         std::vector<int> order(kProds);
-        for (k = 0; k < kProds; k++) order[k] = k;
+        int k, m;
+
         for (k = 0; k < kProds; k++) {
-            int m;
+            score[k] = series[k][d].close / series[k][d - lookback].close - 1.0;
+            order[k] = k;
+        }
+        /* Sort the instruments by score, best first. */
+        for (k = 0; k < kProds; k++) {
             for (m = k + 1; m < kProds; m++) {
                 if (score[order[m]] > score[order[k]]) {
                     const int t = order[k];
@@ -143,8 +114,8 @@ int main() {
     PortfolioResult res;
     book.run(0.0, &res);
 
-    printf("cross-section sample: %d instruments, %d days\n", kProds, res.days);
-    printf("  equity=%.2f  mdd=%.2f%%  sharpe=%.2f  fees=%.0f\n",
-           res.equity_final, res.mdd * 100.0, res.sharpe, res.total_fees);
+    printf("cross-section sample: %d instruments, factor = %d-bar momentum\n", kProds, lookback);
+    printf("  days=%d  equity=%.2f  mdd=%.2f%%  sharpe=%.2f  fees=%.0f\n",
+           res.days, res.equity_final, res.mdd * 100.0, res.sharpe, res.total_fees);
     return 0;
 }
