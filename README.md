@@ -175,7 +175,13 @@ ctest --test-dir build --output-on-failure
 cmake -S . -B build-vs -G "Visual Studio 17 2022" -A x64
 ```
 
-Open `build-vs/qal_futures.slnx` (or `.sln` with older generators).
+Open `build-vs/qal.slnx` (or `.sln` with older generators). The solution holds one
+project per target: `qal`, `qal_tests`, `qal_bench`, plus `ALL_BUILD`, `RUN_TESTS`
+and `ZERO_CHECK`.
+
+> CMake writes project files during the **configure** step. After adding a target,
+> re-run the `cmake -S . -B build-vs ...` command (not just `cmake --build`), or the
+> new target will not appear in the solution.
 
 ## Minimal example
 
