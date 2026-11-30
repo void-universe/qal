@@ -37,6 +37,7 @@ set(QAL_SOURCES
     src/metrics.cpp
     src/data.cpp
     src/ta.cpp
+    src/ta_supertrend.cpp
     src/strategy.cpp
 )
 
@@ -67,6 +68,7 @@ if(QAL_BUILD_SAMPLES)
         samples/ma_cross.cpp
         samples/breakout.cpp
         samples/rsi_reversal.cpp
+        samples/supertrend.cpp
         samples/sample_common.h
     )
     add_executable(qal_sample_ma samples/ma_cross.cpp)
@@ -77,6 +79,9 @@ if(QAL_BUILD_SAMPLES)
 
     add_executable(qal_sample_rsi samples/rsi_reversal.cpp)
     target_link_libraries(qal_sample_rsi PRIVATE qal)
+
+    add_executable(qal_sample_supertrend samples/supertrend.cpp)
+    target_link_libraries(qal_sample_supertrend PRIVATE qal)
 
     source_group("Samples" FILES ${SAMPLE_SOURCES})
 endif()

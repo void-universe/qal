@@ -35,7 +35,7 @@ Visual Studio:
 ```bash
 cmake -S . -B build-vs -G "Visual Studio 17 2022" -A x64
 # open build-vs/qal.slnx -> projects: qal, qal_tests, qal_bench,
-#                              qal_sample_ma, qal_sample_breakout, qal_sample_rsi
+#                              qal_sample_ma, qal_sample_breakout, qal_sample_rsi, qal_sample_supertrend
 ```
 
 > CMake writes project files at **configure** time. After adding a target,
@@ -111,6 +111,7 @@ Generic textbook rules, no proprietary logic:
 | `qal_sample_ma` | SMA(20) / SMA(60) crossover |
 | `qal_sample_breakout` | Donchian 55-bar channel breakout |
 | `qal_sample_rsi` | RSI(14) oversold/overbought reversal |
+| `qal_sample_supertrend` | SuperTrend (ATR 10, x3.0 — original study defaults) |
 
 ```bash
 ./build/qal_sample_breakout tests/data/simple.csv

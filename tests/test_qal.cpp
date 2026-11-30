@@ -220,6 +220,37 @@ static void test_ta() {
     CHECK_NEAR(v[1], 2.0, 1e-12);
     CHECK_NEAR(v[4], 2.0, 1e-12);
 
+    /* SuperTrend: 4 hand-designed bars, period 2, multiplier 1.
+       TR = 2,2,2,5 -> ATR(2) = 2,2,3.5
+       trend = NaN, +1, +1, -1 ; line = NaN, 8, 9, 10.5 */
+    {
+        std::vector<Bar> st;
+        const double hi[4]  = {10.0, 11.0, 12.0,  8.0};
+        const double lo[4]  = { 8.0,  9.0, 10.0,  6.0};
+        const double cl[4]  = { 9.0, 10.0, 11.0,  7.0};
+        int k;
+        for (k = 0; k < 4; k++) {
+            Bar b;
+            b.day = 20260200 + k;
+            b.open = cl[k];
+            b.high = hi[k];
+            b.low = lo[k];
+            b.close = cl[k];
+            b.vol = 0.0;
+            st.push_back(b);
+        }
+        s.assign(st);
+        std::vector<double> tr_dir, tr_line;
+        TA::supertrend(s, 2, 1.0, tr_dir, tr_line);
+        CHECK(tr_dir[0] != tr_dir[0]);              /* NaN during warm-up */
+        CHECK_NEAR(tr_dir[1], 1.0, 1e-12);
+        CHECK_NEAR(tr_dir[2], 1.0, 1e-12);
+        CHECK_NEAR(tr_dir[3], -1.0, 1e-12);
+        CHECK_NEAR(tr_line[1], 8.0, 1e-12);
+        CHECK_NEAR(tr_line[2], 9.0, 1e-12);
+        CHECK_NEAR(tr_line[3], 10.5, 1e-12);
+    }
+
     /* RSI(2) on an up-down series: closes 1,2,3,2,3 -> 100, 50, 75 */
     {
         std::vector<Bar> zig;

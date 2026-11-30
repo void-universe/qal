@@ -85,6 +85,32 @@ public:
     static void stdev(const Series& s, int period, std::vector<double>& out);
 
     /**
+     * @brief SuperTrend indicator (classic ATR trailing band, TradingView logic).
+     *
+     * Port of the well-known Pine v4 study:
+     * @code
+     *   src    = (high + low) / 2
+     *   atr    = rma(true_range, period)            (or sma of true_range)
+     *   up     = src - multiplier * atr             (ratchets up only)
+     *   dn     = src + multiplier * atr             (ratchets down only)
+     *   trend  = flip to +1 when close > previous dn and trend was -1
+     *            flip to -1 when close < previous up and trend was +1
+     * @endcode
+     *
+     * @param[in]  s          Bar series.
+     * @param[in]  period     ATR period (Pine default 10).
+     * @param[in]  multiplier ATR multiplier (Pine default 3.0).
+     * @param[out] trend      Trend direction per bar: +1 up, -1 down (NaN while warming up).
+     * @param[out] line       Active trailing band per bar (up while trend is +1, dn otherwise).
+     * @param[in]  atr_sma    false = Wilder/RMA smoothing (Pine tr()),
+     *                        true  = simple SMA of true range (Pine tr2).
+     */
+    static void supertrend(const Series& s, int period, double multiplier,
+                           std::vector<double>& trend,
+                           std::vector<double>& line,
+                           bool atr_sma = false);
+
+    /**
      * @brief MACD line, signal line and histogram.
      * @param[in]  s        Bar series.
      * @param[in]  fast     Fast EMA period (typically 12).
