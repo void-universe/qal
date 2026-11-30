@@ -1,0 +1,289 @@
+/**
+ * @file  test_qal.cpp
+ * @brief Unit and golden tests for the QAL backtest framework.
+ *
+ * The suite runs without any external test framework: failures increment a
+ * counter and the process returns non-zero, so CTest reports them.
+ *
+ * Golden scenario (hand-computable):
+ *   bars:  open/close = 100/101, 101/102, 102/103, 103/104
+ *   strategy "BuyOnce" buys 1 lot as soon as it is flat.
+ *   Engine queues the order on bar 1 and fills it at bar 2's OPEN (102),
+ *   then liquidates at the last close (104) => PnL = 2.0, equity = 100002.
+ *
+ * This also proves there is no look-ahead: the fill price must be the NEXT
+ * bar's open, never the decision bar's close.
+ */
+#include "../include/qal/qal.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static int g_failures = 0;
+static int g_checks = 0;
+
+#define CHECK(cond)                                                          \
+    do {                                                                     \
+        ++g_checks;                                                          \
+        if (!(cond)) {                                                       \
+            ++g_failures;                                                    \
+            printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);           \
+        }                                                                    \
+    } while (0)
+
+#define CHECK_NEAR(a, b, eps)                                                \
+    do {                                                                     \
+        double _a = (a), _b = (b);                                           \
+        ++g_checks;                                                          \
+        if (fabs(_a - _b) > (eps)) {                                         \
+            ++g_failures;                                                    \
+            printf("FAIL %s:%d  %s=%.6f vs %s=%.6f (eps %.2g)\n",            \
+                   __FILE__, __LINE__, #a, _a, #b, _b, (double)(eps));       \
+        }                                                                    \
+    } while (0)
+
+#ifndef TEST_DATA_DIR
+#define TEST_DATA_DIR "."
+#endif
+
+/* ------------------------------------------------------------------ */
+/* Toy strategies used by the golden tests.                            */
+/* ------------------------------------------------------------------ */
+
+/** @brief Buys one lot as soon as it is flat, then holds. */
+class BuyOnce : public Strategy {
+public:
+    void init(const StrategyCfg&) {}
+    void warmup_bar(const Bar&) {}
+    int on_bar(const Bar&, int position, double, Order* out, int) {
+        if (position != 0) return 0;
+        out[0].side = SIDE_BUY;
+        out[0].offset = OFFSET_OPEN;
+        out[0].size = 1;
+        out[0].type = TYPE_MARKET;
+        out[0].price = 0.0;
+        out[0].lever = 1.0;
+        return 1;
+    }
+};
+
+/** @brief Records every bar it sees, in order (used for the look-ahead test). */
+class Recorder : public Strategy {
+public:
+    Recorder() : n_(0) {}
+    void init(const StrategyCfg&) {}
+    void warmup_bar(const Bar&) {}
+    int on_bar(const Bar& bar, int, double, Order*, int) {
+        if (n_ < 64) seen_[n_++] = bar.day;
+        return 0;
+    }
+    int n_;
+    int seen_[64];
+};
+
+/* ------------------------------------------------------------------ */
+/* Unit tests                                                          */
+/* ------------------------------------------------------------------ */
+
+static void test_position_size() {
+    Strategy* s = 0;
+    BuyOnce toy;
+    s = &toy;
+    /* leverage = 0.3/0.12 = 2.5; raw = 100000*2.5/(2000*10) = 12.5 -> 13 lots */
+    CHECK(s->position_size(100000.0, 0.3, 2000.0, 10.0, 0.12, 999999.0, 1) == 13);
+    /* same inputs but a 0.5 lot step -> floor(12.5/0.5)=25 steps -> 12.5 lots */
+    CHECK(s->position_size(100000.0, 0.3, 2000.0, 10.0, 0.12, 999999.0, 2) == 12);
+    /* max_sz caps the result */
+    CHECK(s->position_size(1000000.0, 0.3, 2000.0, 10.0, 0.12, 5.0, 1) == 5);
+    /* degenerate inputs return 0 */
+    CHECK(s->position_size(100000.0, 0.3, 0.0, 10.0, 0.12, 999999.0, 1) == 0);
+    CHECK(s->position_size(100000.0, 0.3, 2000.0, 10.0, 0.0, 999999.0, 1) == 0);
+}
+
+static void test_tracker_roundtrip() {
+    PositionTracker t;
+    tracker_init(&t);
+    /* open long 2 @100, ct_val 10, no fee */
+    CHECK_NEAR(tracker_execute(&t, SIDE_BUY, 2, 100.0, 10.0, 1.0, 0.0), 0.0, 1e-9);
+    CHECK(t.pos == 2);
+    CHECK_NEAR(t.avg_ep, 100.0, 1e-12);
+    /* add 2 @110 -> avg 105 */
+    CHECK_NEAR(tracker_execute(&t, SIDE_BUY, 2, 110.0, 10.0, 1.0, 0.0), 0.0, 1e-9);
+    CHECK(t.pos == 4);
+    CHECK_NEAR(t.avg_ep, 105.0, 1e-12);
+    /* close all 4 @120 -> (120-105)*4*10 = 600 */
+    CHECK_NEAR(tracker_execute(&t, SIDE_SELL, 4, 120.0, 10.0, 1.0, 0.0), 600.0, 1e-9);
+    CHECK(t.pos == 0);
+    CHECK_NEAR(t.avg_ep, 0.0, 1e-12);
+}
+
+static void test_tracker_reverse() {
+    PositionTracker t;
+    tracker_init(&t);
+    /* long 1 @100, then sell 3 @110: close 1 (+10*1) then open short 2 */
+    tracker_execute(&t, SIDE_BUY, 1, 100.0, 1.0, 1.0, 0.0);
+    CHECK_NEAR(tracker_execute(&t, SIDE_SELL, 3, 110.0, 1.0, 1.0, 0.0), 10.0, 1e-9);
+    CHECK(t.pos == -2);
+    CHECK_NEAR(t.avg_ep, 110.0, 1e-12);
+}
+
+static void test_metrics() {
+    double eq[4];
+    eq[0] = 100.0; eq[1] = 120.0; eq[2] = 90.0; eq[3] = 110.0;
+    CHECK_NEAR(calc_mdd(eq, 4), -0.25, 1e-12);
+    /* constant 1% daily return -> zero variance -> Sharpe defined as 0 */
+    double flat[3];
+    flat[0] = 100.0; flat[1] = 101.0; flat[2] = 102.01;
+    CHECK_NEAR(calc_sharpe(flat, 3), 0.0, 1e-12);
+    /* too few points */
+    CHECK_NEAR(calc_mdd(eq, 0), 0.0, 1e-12);
+    CHECK_NEAR(calc_sharpe(eq, 1), 0.0, 1e-12);
+}
+
+static void test_series_load() {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/simple.csv", TEST_DATA_DIR);
+    Series s;
+    CHECK(s.load(path) == true);
+    CHECK(s.size() == 4);
+    CHECK(s[0].day == 20260105);
+    CHECK_NEAR(s[0].close, 101.0, 1e-12);
+    CHECK_NEAR(s[3].close, 104.0, 1e-12);
+    /* missing file -> empty series */
+    Series bad;
+    CHECK(bad.load("no_such_file.csv") == false);
+    CHECK(bad.size() == 0);
+}
+
+/* ------------------------------------------------------------------ */
+/* Golden backtests                                                    */
+/* ------------------------------------------------------------------ */
+
+static void test_golden_buy_once_no_cost() {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/simple.csv", TEST_DATA_DIR);
+    Series s;
+    CHECK(s.load(path));
+
+    BuyOnce strat;
+    StrategyCfg scfg;
+    EngineCfg ecfg;
+    ecfg.cap = 100000.0;
+    ecfg.fee = 0.0;
+    ecfg.slip = 0.0;
+    ecfg.warmup = 0;
+    ecfg.reinvest = 0.0;
+    scfg.atr_period = 20;
+    scfg.multiplier = 2.0;
+    scfg.lev = 0.3;
+    scfg.ct_val = 1.0;
+    scfg.margin_ratio = 0.12;
+    scfg.max_sz = 999999.0;
+    scfg.lot_sz = 1;
+    scfg.stop_loss_atr = 0.0;
+    scfg.cooldown_bars = 0;
+    strat.init(scfg);
+
+    double eq[8];
+    int pos[8];
+    BtResult res;
+    Engine eng(&strat);
+    eng.run(s, ecfg, scfg, &res, eq, pos);
+
+    /* Entry must fill at bar 2 open (102), exit at last close (104). */
+    CHECK(eng.trade_count() == 2);
+    CHECK(eng.trades()[0].day == 20260107);   /* bar index 2 -> day 20260107 */
+    CHECK_NEAR(eng.trades()[0].price, 102.0, 1e-9);
+    CHECK(eng.trades()[0].size == 1);
+    CHECK_NEAR(eng.trades()[1].price, 104.0, 1e-9);
+    CHECK_NEAR(res.equity_final, 100002.0, 1e-9);
+    CHECK(res.trades == 2);
+    CHECK(res.roundtrips == 1);
+}
+
+static void test_golden_buy_once_with_slip() {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/simple.csv", TEST_DATA_DIR);
+    Series s;
+    CHECK(s.load(path));
+
+    BuyOnce strat;
+    StrategyCfg scfg;
+    EngineCfg ecfg;
+    ecfg.cap = 100000.0;
+    ecfg.fee = 0.0;
+    ecfg.slip = 0.001;      /* 10 bps each way */
+    ecfg.warmup = 0;
+    ecfg.reinvest = 0.0;
+    scfg.ct_val = 1.0;
+    scfg.margin_ratio = 0.12;
+    scfg.max_sz = 999999.0;
+    scfg.lot_sz = 1;
+    strat.init(scfg);
+
+    double eq[8];
+    int pos[8];
+    BtResult res;
+    Engine eng(&strat);
+    eng.run(s, ecfg, scfg, &res, eq, pos);
+
+    /* buy at 102*(1.001)=102.102, sell at 104*(1-0.001)=103.896 */
+    CHECK_NEAR(eng.trades()[0].price, 102.102, 1e-9);
+    CHECK_NEAR(eng.trades()[1].price, 103.896, 1e-9);
+    CHECK_NEAR(res.equity_final, 100000.0 + (103.896 - 102.102), 1e-9);
+}
+
+/* ------------------------------------------------------------------ */
+/* Look-ahead / ordering checks                                        */
+/* ------------------------------------------------------------------ */
+
+static void test_no_lookahead() {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/simple.csv", TEST_DATA_DIR);
+    Series s;
+    CHECK(s.load(path));
+
+    Recorder rec;
+    StrategyCfg scfg;
+    EngineCfg ecfg;
+    ecfg.cap = 100000.0;
+    ecfg.fee = 0.0;
+    ecfg.slip = 0.0;
+    ecfg.warmup = 0;
+    ecfg.reinvest = 0.0;
+    scfg.ct_val = 1.0;
+    scfg.margin_ratio = 0.12;
+    scfg.max_sz = 999999.0;
+    scfg.lot_sz = 1;
+    rec.init(scfg);
+
+    double eq[8];
+    int pos[8];
+    BtResult res;
+    Engine eng(&rec);
+    eng.run(s, ecfg, scfg, &res, eq, pos);
+
+    /* Strategy only ever sees bars up to the current index, in order. */
+    CHECK(rec.n_ == s.size() - 1);           /* loop starts at index 1 */
+    CHECK(rec.seen_[0] == 20260106);
+    CHECK(rec.seen_[rec.n_ - 1] == 20260108);
+    /* equity never changes before the first fill */
+    CHECK_NEAR(eq[1], 100000.0, 1e-9);
+}
+
+/* ------------------------------------------------------------------ */
+
+int main() {
+    test_position_size();
+    test_tracker_roundtrip();
+    test_tracker_reverse();
+    test_metrics();
+    test_series_load();
+    test_golden_buy_once_no_cost();
+    test_golden_buy_once_with_slip();
+    test_no_lookahead();
+
+    printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

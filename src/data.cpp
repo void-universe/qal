@@ -1,0 +1,50 @@
+/**
+ * @file  data.cpp
+ * @brief Bar container implementation (RAII).
+ */
+#include "../include/qal/data.h"
+
+#include <stdio.h>
+
+/** @brief Construct an empty series. */
+Series::Series() {}
+
+/**
+ * @brief Construct and load from a CSV file.
+ * @param[in] path CSV path.
+ */
+Series::Series(const char* path) {
+    load(path);
+}
+
+/** @brief Release the bars (handled by std::vector). */
+Series::~Series() {
+}
+
+/**
+ * @brief Load bars from a CSV file.
+ * @param[in] path CSV path (day,open,high,low,close; header optional).
+ * @return true on success.
+ */
+bool Series::load(const char* path) {
+    FILE* f = fopen(path, "r");
+    char line[512];
+    if (!f) return false;
+    bars_.clear();
+    while (fgets(line, sizeof(line), f)) {
+        int day;
+        double o, h, l, c;
+        Bar b;
+        /* Header or malformed rows are skipped (sscanf needs 5 fields). */
+        if (sscanf(line, "%d,%lf,%lf,%lf,%lf", &day, &o, &h, &l, &c) != 5) continue;
+        b.day = day;
+        b.open = o;
+        b.high = h;
+        b.low = l;
+        b.close = c;
+        b.vol = 0.0;
+        bars_.push_back(b);
+    }
+    fclose(f);
+    return !bars_.empty();
+}

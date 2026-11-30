@@ -1,0 +1,24 @@
+# build outputs
+build/
+build-*/
+out/
+docs/html/
+docs/latex/
+
+# compiler / linker artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.exe
+*.pdb
+*.ilk
+*.exp
+
+# IDE / OS
+.vs/
+*.vcxproj.user
+.DS_Store
+Thumbs.db

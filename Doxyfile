@@ -1,0 +1,23 @@
+# Doxygen configuration for the qal backtest framework.
+# Generate HTML docs with:  doxygen Doxyfile   ->  html/index.html
+# Install Doxygen from https://www.doxygen.nl/ if not present.
+
+PROJECT_NAME           = "qal"
+PROJECT_BRIEF          = "C++ backtest framework (mirrors core/engine.py)"
+OUTPUT_DIRECTORY       = docs
+INPUT                  = include/qal src
+RECURSIVE              = YES
+FILE_PATTERNS          = *.h *.cpp
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = NO
+JAVADOC_AUTOBRIEF      = YES
+OPTIMIZE_OUTPUT_FOR_C  = NO
+MARKDOWN_SUPPORT       = YES
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+GENERATE_TREEVIEW      = YES
+HTML_OUTPUT            = html
+GENERATE_LATEX         = NO
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
