@@ -1,13 +1,15 @@
 /**
- * @file  cross_section.cpp
- * @brief Sample: a cross-sectional momentum book over synthetic instruments.
+ * @file  cross_section/main.cpp
+ * @brief Sample: cross-sectional momentum book, driven bar by bar.
  *
- * Everything is fake on purpose: the instruments ("P0".."P7") and their bars are
- * generated deterministically, so the sample shows the mechanics without
- * carrying any real signal.
+ * The portfolio asks the strategy once per day for its target book:
  *
  *   factor = 20-bar momentum   (close / close[20] - 1)
  *   book   = long the top 2, short the bottom 2, equal weights
+ *
+ * The MarketView only exposes bars up to the current day, so the same
+ * no-look-ahead rule as Engine applies. Instruments and bars are synthetic and
+ * deterministic on purpose.
  */
 #include "../sample_common.h"
 
@@ -18,6 +20,55 @@
 
 static const int kProds = 8;
 static const int kBars = 400;
+static const int kLookback = 20;
+
+/** @brief Long the top 2 / short the bottom 2 by 20-bar momentum. */
+class MomentumBook : public BookStrategy {
+public:
+    explicit MomentumBook(const std::vector<std::string>& names) : names_(names) {}
+
+    void on_bar(const MarketView& mkt, BookTarget* out) {
+        std::vector<double> score(kProds, 0.0);
+        std::vector<int> order(kProds);
+        int k, m;
+
+        for (k = 0; k < kProds; k++) {
+            const double now = mkt.close_back(names_[k], 0);
+            const double past = mkt.close_back(names_[k], kLookback);
+            score[k] = (now > 0.0 && past > 0.0) ? now / past - 1.0 : 0.0;
+            order[k] = k;
+        }
+        for (k = 0; k < kProds; k++) {
+            for (m = k + 1; m < kProds; m++) {
+                if (score[order[m]] > score[order[k]]) {
+                    const int t = order[k];
+                    order[k] = order[m];
+                    order[m] = t;
+                }
+            }
+        }
+
+        out->legs.clear();
+        for (k = 0; k < kProds; k++) {
+            LegTarget leg;
+            leg.prod = names_[k];
+            leg.dir = 0;
+            leg.weight = 0.0;
+            out->legs.push_back(leg);
+        }
+        for (k = 0; k < 2; k++) {
+            const int hi = order[k];
+            const int lo = order[kProds - 1 - k];
+            out->legs[hi].dir = 1;
+            out->legs[hi].weight = 0.5;
+            out->legs[lo].dir = -1;
+            out->legs[lo].weight = 0.5;
+        }
+    }
+
+private:
+    std::vector<std::string> names_;
+};
 
 /** @brief Deterministic synthetic bars for one instrument. */
 static void make_bars(int idx, std::vector<Bar>* out) {
@@ -43,20 +94,21 @@ static void make_bars(int idx, std::vector<Bar>* out) {
 }
 
 int main() {
-    std::vector<Series> series(kProds);
-    std::map<std::string, Series> smap;
+    std::map<std::string, Series> market;
     std::map<std::string, LegSpec> specs;
     std::vector<std::string> names;
-    int i, d;
+    int i;
 
     for (i = 0; i < kProds; i++) {
         std::vector<Bar> bars;
         char name[8];
         make_bars(i, &bars);
-        series[i].assign(bars);
         snprintf(name, sizeof(name), "P%d", i);
         names.push_back(name);
-        smap[name] = series[i];
+
+        Series s;
+        s.assign(bars);
+        market[name] = s;
 
         LegSpec sp;
         sp.ct_val = 10.0;
@@ -66,55 +118,16 @@ int main() {
         specs[name] = sp;
     }
 
-    /* Daily books from a single cross-sectional momentum factor. */
-    std::vector<BookTarget> books;
-    const int lookback = 20;
-    for (d = lookback; d < kBars; d++) {
-        std::vector<double> score(kProds, 0.0);
-        std::vector<int> order(kProds);
-        int k, m;
-
-        for (k = 0; k < kProds; k++) {
-            score[k] = series[k][d].close / series[k][d - lookback].close - 1.0;
-            order[k] = k;
-        }
-        /* Sort the instruments by score, best first. */
-        for (k = 0; k < kProds; k++) {
-            for (m = k + 1; m < kProds; m++) {
-                if (score[order[m]] > score[order[k]]) {
-                    const int t = order[k];
-                    order[k] = order[m];
-                    order[m] = t;
-                }
-            }
-        }
-
-        BookTarget book;
-        book.day = series[0][d].day;
-        for (k = 0; k < kProds; k++) {
-            LegTarget leg;
-            leg.prod = names[k];
-            leg.dir = 0;
-            leg.weight = 0.0;
-            book.legs.push_back(leg);
-        }
-        for (k = 0; k < 2; k++) {
-            const int hi = order[k];
-            const int lo = order[kProds - 1 - k];
-            book.legs[hi].dir = 1;
-            book.legs[hi].weight = 0.5;
-            book.legs[lo].dir = -1;
-            book.legs[lo].weight = 0.5;
-        }
-        books.push_back(book);
-    }
-
     EngineCfg ecfg = sample_engine_cfg();
-    Portfolio book(books, smap, specs, ecfg);
-    PortfolioResult res;
-    book.run(0.0, &res);
+    std::vector<BookTarget> none;
 
-    printf("cross-section sample: %d instruments, factor = %d-bar momentum\n", kProds, lookback);
+    MomentumBook strat(names);
+    Portfolio book(none, market, specs, ecfg);
+    PortfolioResult res;
+    book.run(&strat, 0.0, &res);
+
+    printf("cross-section sample: %d instruments, %d-bar momentum, driven by on_bar\n",
+           kProds, kLookback);
     printf("  days=%d  equity=%.2f  mdd=%.2f%%  sharpe=%.2f  fees=%.0f\n",
            res.days, res.equity_final, res.mdd * 100.0, res.sharpe, res.total_fees);
     return 0;

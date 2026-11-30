@@ -42,6 +42,40 @@ struct LegSpec {
     double max_lots;     /**< IN: hard cap per instrument */
 };
 
+/**
+ * @brief Read-only view of the market as of one day.
+ *
+ * Only bars up to and including the current day are reachable, which keeps the
+ * same no-look-ahead property as `Engine`.
+ */
+class MarketView {
+public:
+    MarketView(const std::map<std::string, Series>* market, int day);
+    int day() const { return day_; }
+    /** @return true when @p prod has a bar on the current day. */
+    bool has(const std::string& prod) const;
+    /** @return close of @p prod @p back bars ago (0 = today), 0 when missing. */
+    double close_back(const std::string& prod, int back) const;
+    /** @return today's bar of @p prod, or a zero bar when missing. */
+    Bar bar(const std::string& prod) const;
+
+private:
+    const std::map<std::string, Series>* market_;
+    int day_;
+};
+
+/** @brief A portfolio strategy: asked once per day for its target book. */
+class BookStrategy {
+public:
+    virtual ~BookStrategy() {}
+    /**
+     * @brief Produce the target book for the current day.
+     * @param[in]  mkt Market view (bars up to today only).
+     * @param[out] out Target book; `out->day` is filled by the portfolio.
+     */
+    virtual void on_bar(const MarketView& mkt, BookTarget* out) = 0;
+};
+
 /** @brief Result of a portfolio run. */
 struct PortfolioResult {
     int    days;            /**< OUT: days processed */
@@ -81,11 +115,19 @@ public:
     ~Portfolio();
 
     /**
-     * @brief Run the book.
-     * @param[in]  target_vol  Desired annualised book volatility (0 = off).
-     * @param[out] res         Aggregate result.
+     * @brief Run precomputed books.
+     * @param[in]  target_vol Desired annualised book volatility (0 = off).
+     * @param[out] res        Aggregate result.
      */
     void run(double target_vol, PortfolioResult* res);
+
+    /**
+     * @brief Run a strategy that produces the book day by day.
+     * @param[in]  strat      Called once per day with a MarketView.
+     * @param[in]  target_vol Desired annualised book volatility (0 = off).
+     * @param[out] res        Aggregate result.
+     */
+    void run(BookStrategy* strat, double target_vol, PortfolioResult* res);
 
     /** @return Daily PnL of the book (one value per processed day). */
     const std::vector<double>& daily_pnl() const { return daily_pnl_; }
