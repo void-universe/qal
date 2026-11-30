@@ -28,6 +28,7 @@ set(QAL_HEADERS
     include/qal/ta.h
     include/qal/ta_stream.h
     include/qal/engine.h
+    include/qal/portfolio.h
     include/qal/qal.h
 )
 
@@ -41,6 +42,7 @@ set(QAL_SOURCES
     src/ta_supertrend.cpp
     src/ta_stream.cpp
     src/strategy.cpp
+    src/portfolio.cpp
 )
 
 add_library(qal STATIC ${QAL_SOURCES} ${QAL_HEADERS})
@@ -71,6 +73,7 @@ if(QAL_BUILD_SAMPLES)
         samples/breakout.cpp
         samples/rsi_reversal.cpp
         samples/supertrend.cpp
+        samples/cross_section.cpp
         samples/sample_common.h
     )
     add_executable(qal_sample_ma samples/ma_cross.cpp)
@@ -84,6 +87,9 @@ if(QAL_BUILD_SAMPLES)
 
     add_executable(qal_sample_supertrend samples/supertrend.cpp)
     target_link_libraries(qal_sample_supertrend PRIVATE qal)
+
+    add_executable(qal_sample_cross_section samples/cross_section.cpp)
+    target_link_libraries(qal_sample_cross_section PRIVATE qal)
 
     source_group("Samples" FILES ${SAMPLE_SOURCES})
 endif()

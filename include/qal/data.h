@@ -72,10 +72,6 @@ public:
 
 private:
     std::vector<Bar> bars_;   /**< Owned storage. */
-
-    /** @brief Copying disabled: two owners would double-free. */
-    Series(const Series&);
-    Series& operator=(const Series&);
 };
 
 #endif /* QAL_DATA_H */

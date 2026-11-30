@@ -65,6 +65,8 @@ struct PortfolioResult {
  */
 class Portfolio {
 public:
+    struct Impl;                      /**< Opaque state, defined in the .cpp. */
+
     /**
      * @param[in] schedules Daily books, ascending by day.
      * @param[in] series    Market data per instrument key.
@@ -92,7 +94,6 @@ private:
     Portfolio(const Portfolio&);
     Portfolio& operator=(const Portfolio&);
 
-    struct Impl;
     Impl* impl_;                       /**< Pimpl: keeps state details out of the header. */
     std::vector<double> daily_pnl_;
 };
