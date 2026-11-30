@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # QAL — Quant Abstract Layer
 
 A small, dependency-free C++ backtest kernel for systematic futures trading.
