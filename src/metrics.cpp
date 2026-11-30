@@ -38,6 +38,7 @@ double calc_sharpe(const double* eq, int n) {
     double sum = 0.0, sumsq = 0.0, mean, var;
     int i, m = 0;
     for (i = 1; i < n; i++) {
+        if (eq[i - 1] <= 0.0) break;     /* stop at ruin, avoid division by zero */
         double r = eq[i] / eq[i - 1] - 1.0;
         sum += r;
         sumsq += r * r;

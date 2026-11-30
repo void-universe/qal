@@ -61,6 +61,7 @@ void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg&
     int roundtrips = 0;
     int pending_size = 0;
     int pending_side = 0;
+    int ruins_at = -1;
 
     memset(res, 0, sizeof(*res));
     trades_.clear();
@@ -135,6 +136,12 @@ void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg&
         }
         eq_curve[i] = E;
         pos_log[i] = tr.pos;
+
+        /* Ruin: stop trading once equity is exhausted (matches the Python engine). */
+        if (E <= 0.0) {
+            ruins_at = i;
+            break;
+        }
     }
 
     /* End-of-series liquidation. */
@@ -159,4 +166,5 @@ void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg&
     res->total_fee = total_fee;
     res->win_rate = 0.0;
     res->final_pos = tr.pos;
+    res->bars = (ruins_at >= 0) ? (ruins_at + 1) : n;   /* stop counting after ruin */
 }

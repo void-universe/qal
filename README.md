@@ -9,7 +9,7 @@ hand-checkable simulation.
 
 - C++98 only — no external dependencies, no STL beyond `std::vector`.
 - Deterministic: same bars + same config ⇒ same equity, to the last cent.
-- ~600 lines of implementation, fully documented with Doxygen comments.
+- **~5 ns per bar** of engine time (see [Performance](#performance)).
 - Unit + golden tests that pin the exact, hand-computed numbers.
 
 ---
@@ -42,7 +42,7 @@ the current bar, and never gets to trade on the bar it just observed.
 | 2 | Margin liquidation check (`MMR = margin_ratio / 2`) |
 | 3 | `warmup_bar(today)` — update indicators |
 | 4 | `on_bar(today)` — collect orders (skipped during warm-up) |
-| 5 | Record end-of-bar equity and position |
+| 5 | Record end-of-bar equity and position; stop at ruin (`equity <= 0`) |
 
 Execution details, all mirrored from the Python reference implementation:
 
@@ -69,7 +69,34 @@ include/qal/
   qal.h        umbrella header
 src/           one .cpp per header
 tests/         unit + golden tests (no external framework)
+bench/         throughput benchmark (qal_bench)
 ```
+
+## Performance
+
+Measured with `qal_bench` (Release, MSVC 19.5, x64, 250,000 synthetic bars,
+best of 3 runs):
+
+| Operation | Throughput | Per bar |
+| --------- | ---------- | ------- |
+| CSV load (`Series::load`) | 1.55 M bars/s | 0.65 µs |
+| Engine, hold strategy (almost no trading) | 250 M bars/s | **4.0 ns** |
+| Engine, flip every bar (max turnover, worst case) | 193 M bars/s | **5.2 ns** |
+
+For scale: a 5-year daily backtest (1,200 bars) runs in **~6 µs**; one million
+bars in **~5 ms**. The Python reference engine on the same data measures
+**8.3 µs/bar** (0.12 M bars/s), so this kernel is roughly **1,500× faster**
+per bar.
+
+Run it yourself:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
+./build/qal_bench 250000 3
+```
+
+Note that the engine cost is almost independent of turnover: the flip strategy
+trades on 100% of bars and costs only 1.3× the hold strategy.
 
 ## Build
 
@@ -100,7 +127,6 @@ Open `build-vs/qal_futures.slnx` (or `.sln` with older generators).
 
 ```cpp
 #include "qal/qal.h"
-#include "qal/supertrend.h"      // or your own Strategy subclass
 
 int main() {
     Series series;
@@ -109,7 +135,7 @@ int main() {
     StrategyCfg scfg = {20, 2.0, 0.3, 10.0, 0.12, 999999.0, 1, 0.0, 0};
     EngineCfg   ecfg = {100000.0, 0.00012, 0.00015, 21, 0.0};
 
-    SuperTrend strat;
+    MyStrategy strat;            // your Strategy subclass
     strat.init(scfg);
 
     std::vector<double> eq(series.size() + 1);

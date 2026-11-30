@@ -50,3 +50,10 @@ target_link_libraries(qal_tests PRIVATE qal)
 target_compile_definitions(qal_tests PRIVATE
     TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 add_test(NAME qal_tests COMMAND qal_tests)
+
+# Optional throughput benchmark
+option(QAL_BUILD_BENCH "Build the qal_bench throughput benchmark" ON)
+if(QAL_BUILD_BENCH)
+    add_executable(qal_bench bench/bench.cpp)
+    target_link_libraries(qal_bench PRIVATE qal)
+endif()
