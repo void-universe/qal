@@ -83,6 +83,47 @@ int main() {
 }
 ```
 
+## 最小截面示例
+
+单品种策略用 `Engine`；多品种的组合用 `Portfolio`。你只需要给出**每天每个品种的目标方向和权重**，定手、撮合、手续费、汇总损益都由组合层处理：
+
+```cpp
+std::map<std::string, Series> market;          // "P0" .. "P7" -> 行情
+std::map<std::string, LegSpec> specs;          // 乘数 / 保证金率 / 最小手数 / 上限
+std::vector<BookTarget> books;
+
+for (int d = 20; d < n; d++) {                 // 20 根动量
+    std::vector<std::pair<double, std::string> > rank;
+    for (int k = 0; k < prods; k++)
+        rank.push_back(std::make_pair(
+            market[names[k]][d].close / market[names[k]][d - 20].close - 1.0,
+            names[k]));
+    std::sort(rank.begin(), rank.end());
+
+    BookTarget book;
+    book.day = day[d];
+    for (int k = 0; k < prods; k++) {
+        LegTarget leg;
+        leg.prod   = names[k];
+        leg.dir    = 0;
+        leg.weight = 0.0;
+        book.legs.push_back(leg);
+    }
+    book.legs[index_of(rank.back().second)].dir    = +1;   // 多最强
+    book.legs[index_of(rank.back().second)].weight = 1.0;
+    book.legs[index_of(rank.front().second)].dir    = -1;  // 空最弱
+    book.legs[index_of(rank.front().second)].weight = 1.0;
+    books.push_back(book);
+}
+
+Portfolio book(books, market, specs, ecfg);
+PortfolioResult res;
+book.run(0.0, &res);        // 0 = 关闭波动率目标
+```
+
+完整可运行版本（8 个虚构品种、确定性行情）见
+[`samples/cross_section`](samples/cross_section)。
+
 ## API 一览
 
 | 类型 | 用途 |

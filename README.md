@@ -87,6 +87,49 @@ int main() {
 }
 ```
 
+## Minimal cross-sectional example
+
+Single-series strategies use `Engine`; books of many instruments use
+`Portfolio`. You supply, for each day, the target direction and weight of every
+instrument — the portfolio handles sizing, fills, fees and the aggregated P&L:
+
+```cpp
+std::map<std::string, Series> market;          // "P0" .. "P7" -> bars
+std::map<std::string, LegSpec> specs;          // ct_val, margin, lot_sz, max_lots
+std::vector<BookTarget> books;
+
+for (int d = 20; d < n; d++) {                 // 20-bar momentum
+    std::vector<std::pair<double, std::string> > rank;
+    for (int k = 0; k < prods; k++)
+        rank.push_back(std::make_pair(
+            market[names[k]][d].close / market[names[k]][d - 20].close - 1.0,
+            names[k]));
+    std::sort(rank.begin(), rank.end());
+
+    BookTarget book;
+    book.day = day[d];
+    for (int k = 0; k < prods; k++) {
+        LegTarget leg;
+        leg.prod   = names[k];
+        leg.dir    = 0;
+        leg.weight = 0.0;
+        book.legs.push_back(leg);
+    }
+    book.legs[index_of(rank.back().second)].dir   = +1;   // long the best
+    book.legs[index_of(rank.back().second)].weight = 1.0;
+    book.legs[index_of(rank.front().second)].dir   = -1;  // short the worst
+    book.legs[index_of(rank.front().second)].weight = 1.0;
+    books.push_back(book);
+}
+
+Portfolio book(books, market, specs, ecfg);
+PortfolioResult res;
+book.run(0.0, &res);        // 0 = no volatility targeting
+```
+
+A complete, runnable version (8 synthetic instruments, deterministic bars) is in
+[`samples/cross_section`](samples/cross_section).
+
 ## API at a glance
 
 | Type | Purpose |
