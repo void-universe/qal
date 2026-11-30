@@ -1,23 +1,20 @@
 /**
  * @file  engine.h
- * @brief Backtest engine (mirrors BacktestEngine in core/engine.py).
+ * @brief Single-instrument backtest driver.
  *
- * Per-bar sequence, identical to the Python engine:
- *   1. Fill the market orders queued on the previous bar at today's open.
- *   2. Check margin liquidation (long: low <= avg_ep*(1-margin+MMR)).
- *   3. Update indicators via Strategy::warmup_bar().
- *   4. Ask Strategy::on_bar() for new orders and queue them for the next bar.
- *   5. Record end-of-bar equity and position.
+ * `Engine` is the one-instrument case of the same `Strategy` interface that
+ * `Portfolio` drives for a whole universe. The strategy returns a target book
+ * each bar; the engine sizes the position from the target weight and fills the
+ * change at the **next bar's open ± slippage**, exactly like the Python engine.
  */
 #ifndef QAL_ENGINE_H
 #define QAL_ENGINE_H
 
 #include <vector>
 
-#include "types.h"
+#include "data.h"
 #include "strategy.h"
 #include "position.h"
-#include "data.h"
 
 /** @brief One executed fill. */
 struct TradeRec {
@@ -44,29 +41,23 @@ struct BtResult {
 };
 
 /**
- * @brief Runs a strategy over a bar series.
- *
- * The engine does not own the strategy; the caller must keep it alive.
+ * @brief Runs a `Strategy` over a single instrument.
  */
 class Engine {
 public:
-    /**
-     * @param[in] s Strategy instance (borrowed, not owned).
-     */
+    /** @param[in] s Strategy (borrowed, not owned). */
     explicit Engine(Strategy* s);
 
-    /** @brief Release the trade log. */
     ~Engine();
 
     /**
      * @brief Run the backtest.
-     *
-     * @param[in]  series   Bar series, at least 2 bars.
+     * @param[in]  series   Bars, at least 2.
      * @param[in]  ecfg     Engine parameters.
-     * @param[in]  scfg     Strategy parameters.
+     * @param[in]  scfg     Strategy parameters (sizing leverage/margin).
      * @param[out] res      Aggregate result.
-     * @param[out] eq_curve Buffer of size >= series.size(), daily equity.
-     * @param[out] pos_log  Buffer of size >= series.size(), daily position.
+     * @param[out] eq_curve Daily equity, buffer size >= series.size().
+     * @param[out] pos_log  Daily position, buffer size >= series.size().
      */
     void run(const Series& series, const EngineCfg& ecfg, const StrategyCfg& scfg,
              BtResult* res, double* eq_curve, int* pos_log);
@@ -78,22 +69,12 @@ public:
     int trade_count() const { return (int)trades_.size(); }
 
 private:
-    Strategy* strategy_;              /**< Borrowed, not owned. */
-    std::vector<TradeRec> trades_;    /**< Owned trade log. */
+    Strategy* strategy_;
+    std::vector<TradeRec> trades_;
 
-    /** @brief Copying disabled: trades_ would be double-freed. */
     Engine(const Engine&);
     Engine& operator=(const Engine&);
 
-    /**
-     * @brief Append one fill to the trade log.
-     * @param[in] day   Trading day.
-     * @param[in] idx   Bar index.
-     * @param[in] side  +1 buy, -1 sell.
-     * @param[in] size  Lots.
-     * @param[in] px    Fill price.
-     * @param[in] pnl   Realised P&L.
-     */
     void add_trade(int day, int idx, int side, int size, double px, double pnl);
 };
 

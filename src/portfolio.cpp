@@ -4,62 +4,56 @@
  */
 #include "../include/qal/portfolio.h"
 #include "../include/qal/exec.h"
+#include "../include/qal/position.h"
 #include "../include/qal/metrics.h"
 
+#include <map>
 #include <math.h>
 #include <string.h>
 
 struct Portfolio::Impl {
-    std::vector<BookTarget> sched;
-    std::map<std::string, Series> series;
-    std::map<std::string, LegSpec> specs;
+    std::vector<Series> series;
+    std::vector<LegSpec> specs;
     EngineCfg cfg;
-    std::map<std::string, PositionTracker> tr;
-    std::map<std::string, double> realized;
+    std::vector<PositionTracker> tr;
+    std::vector<double> realized;
     double fees;
     int roundtrips;
 
-    /** @brief Equity of the book marked to @p day's closes. */
     double mark(int day) const {
         double eq = cfg.cap;
-        std::map<std::string, PositionTracker>::const_iterator it;
-        for (it = tr.begin(); it != tr.end(); ++it) {
-            const PositionTracker& t = it->second;
+        size_t k;
+        for (k = 0; k < tr.size(); ++k) {
+            const PositionTracker& t = tr[k];
+            const Series& se = series[k];
             double px = 0.0;
-            const Series& se = series.find(it->first)->second;
             int i;
-            for (i = 0; i < se.size(); i++) {
+            for (i = se.size() - 1; i >= 0; --i) {
                 if (se[i].day == day) { px = se[i].close; break; }
+                if (se[i].day < day) break;
             }
-            std::map<std::string, double>::const_iterator r = realized.find(it->first);
-            if (r != realized.end()) eq += r->second;
+            eq += realized[k];
             if (t.pos != 0 && px > 0.0) {
-                const LegSpec& sp = specs.find(it->first)->second;
-                eq += (double)t.pos * sp.ct_val * (px - t.avg_ep);
+                eq += (double)t.pos * specs[k].ct_val * (px - t.avg_ep);
             }
         }
         return eq;
     }
 };
 
-Portfolio::Portfolio(const std::vector<BookTarget>& schedules,
-                     const std::map<std::string, Series>& series,
-                     const std::map<std::string, LegSpec>& specs,
+Portfolio::Portfolio(const std::vector<Series>& market,
+                     const std::vector<LegSpec>& specs,
                      const EngineCfg& cfg) {
     impl_ = new Impl();
-    impl_->sched = schedules;
-    impl_->series = series;
+    impl_->series = market;
     impl_->specs = specs;
     impl_->cfg = cfg;
     impl_->fees = 0.0;
     impl_->roundtrips = 0;
-    std::map<std::string, Series>::const_iterator it;
-    for (it = series.begin(); it != series.end(); ++it) {
-        PositionTracker t;
-        tracker_init(&t);
-        impl_->tr[it->first] = t;
-        impl_->realized[it->first] = 0.0;
-    }
+    impl_->tr.resize(market.size());
+    impl_->realized.assign(market.size(), 0.0);
+    size_t i;
+    for (i = 0; i < impl_->tr.size(); ++i) tracker_init(&impl_->tr[i]);
 }
 
 Portfolio::~Portfolio() {
@@ -67,74 +61,39 @@ Portfolio::~Portfolio() {
     impl_ = 0;
 }
 
-/** @brief Mark the book to a close price of each instrument. */
-static double mark(const Portfolio::Impl* p, int day) {
-    double eq = p->cfg.cap;
-    std::map<std::string, PositionTracker>::const_iterator it;
-    for (it = p->tr.begin(); it != p->tr.end(); ++it) {
-        const PositionTracker& t = it->second;
-        double px = 0.0;
-        const Series& s = p->series.find(it->first)->second;
-        int i;
-        for (i = 0; i < s.size(); i++) {
-            if (s[i].day == day) { px = s[i].close; break; }
-        }
-        std::map<std::string, double>::const_iterator r = p->realized.find(it->first);
-        if (r != p->realized.end()) eq += r->second;
-        if (t.pos != 0 && px > 0.0) {
-            const LegSpec& sp = p->specs.find(it->first)->second;
-            eq += (double)t.pos * sp.ct_val * (px - t.avg_ep);
-        }
-    }
-    return eq;
-}
-
-void Portfolio::run(BookStrategy* strat, double target_vol, PortfolioResult* res) {
-    /* Materialise the days from the market, then reuse the regular driver. */
-    std::vector<BookTarget> books;
-    std::map<std::string, Series>::const_iterator it;
-    std::map<int, int> counts;
-    std::map<int, int>::const_iterator cit;
-    for (it = impl_->series.begin(); it != impl_->series.end(); ++it) {
-        int i;
-        for (i = 0; i < it->second.size(); i++) counts[it->second[i].day]++;
-    }
-    for (cit = counts.begin(); cit != counts.end(); ++cit) {
-        BookTarget book;
-        book.day = cit->first;
-        if (cit->second < (int)impl_->series.size()) continue;   /* keep full days */
-        books.push_back(book);
-    }
-    {
-        std::vector<BookTarget> sched;
-        size_t k;
-        for (k = 0; k < books.size(); ++k) {
-            BookTarget book;
-            strat->on_bar(books[k].day, impl_->series, &book);
-            book.day = books[k].day;
-            sched.push_back(book);
-        }
-        impl_->sched = sched;
-    }
-    run(target_vol, res);
-}
-
-void Portfolio::run(double target_vol, PortfolioResult* res) {
+void Portfolio::run(Strategy* strat, double target_vol, PortfolioResult* res) {
     const double cap = impl_->cfg.cap;
     std::vector<double> eq_hist;
     std::vector<double> pnl_hist;
     double prev_eq = cap;
+    std::map<int, int> counts;
+    std::map<int, int>::const_iterator cit;
     size_t k;
-    int i;
 
-    for (k = 0; k < impl_->sched.size(); ++k) {
-        const BookTarget& book = impl_->sched[k];
-        const int day = book.day;
+    for (k = 0; k < impl_->series.size(); ++k) {
+        int i;
+        for (i = 0; i < impl_->series[k].size(); i++) counts[impl_->series[k][i].day]++;
+    }
 
-        /* 1. Mark the book before trading (previous close basis). */
+    EngineCfg ecfg = impl_->cfg;
+    StrategyCfg scfg;
+    scfg.lev = 1.0;
+    scfg.margin_ratio = 1.0;
+    scfg.ct_val = 1.0;
+    scfg.lot_sz = 1;
+    scfg.max_sz = 1e9;
+    scfg.atr_period = 20;
+    scfg.multiplier = 2.0;
+    scfg.stop_loss_atr = 0.0;
+    scfg.cooldown_bars = 0;
+    strat->init(scfg);
+
+    for (cit = counts.begin(); cit != counts.end(); ++cit) {
+        const int day = cit->first;
+        if (cit->second < (int)impl_->series.size()) continue;   /* keep full days */
+
         const double eq_before = impl_->mark(day);
 
-        /* 2. Volatility overlay: scale exposure by target / realised. */
         double scale = 1.0;
         if (target_vol > 0.0 && pnl_hist.size() >= 20) {
             const size_t n = pnl_hist.size();
@@ -153,46 +112,51 @@ void Portfolio::run(double target_vol, PortfolioResult* res) {
             }
         }
 
-        /* 3. Trade each leg towards its target. */
+        /* Ask the strategy for today's book (it only sees bars up to today). */
+        std::vector<Series> view(impl_->series.size());
+        for (k = 0; k < impl_->series.size(); ++k) {
+            const Series& full = impl_->series[k];
+            int i;
+            for (i = 0; i < full.size() && full[i].day <= day; ++i) view[k].push_back(full[i]);
+        }
+        BookTarget book;
+        strat->on_bar(ts_from_day(day), view, &book);
+
+        int i;
         for (i = 0; i < (int)book.legs.size(); ++i) {
             const LegTarget& leg = book.legs[i];
-            std::map<std::string, LegSpec>::const_iterator si = impl_->specs.find(leg.prod);
-            std::map<std::string, Series>::const_iterator di = impl_->series.find(leg.prod);
-            if (si == impl_->specs.end() || di == impl_->series.end()) continue;
-            const LegSpec& sp = si->second;
-            const Series& s = di->second;
-
+            if (leg.id < 0 || leg.id >= (int)impl_->specs.size()) continue;
+            const LegSpec& sp = impl_->specs[leg.id];
+            const Series& s = impl_->series[leg.id];
             double px = 0.0;
             int j;
-            for (j = 0; j < s.size(); j++) {
+            for (j = s.size() - 1; j >= 0; --j) {
                 if (s[j].day == day) { px = s[j].close; break; }
+                if (s[j].day < day) break;
             }
             if (px <= 0.0) continue;
 
-            double notional = eq_before * leg.weight * scale;
-            double raw = notional / (px * sp.ct_val);
+            double raw = eq_before * leg.weight * scale / (px * sp.ct_val);
             int target = (int)floor(raw / (double)sp.lot_sz + 0.5) * sp.lot_sz;
             if (target > (int)sp.max_lots) target = (int)sp.max_lots;
             if (leg.dir == 0) target = 0;
             else target *= leg.dir;
 
-            PositionTracker& t = impl_->tr[leg.prod];
+            PositionTracker& t = impl_->tr[leg.id];
             const int delta = target - t.pos;
             if (delta == 0) continue;
 
             const int side = delta > 0 ? SIDE_BUY : SIDE_SELL;
             const double fill = next_open_fill_px(side, px, impl_->cfg.slip);
-            const double pnl = tracker_execute(&t, side, delta > 0 ? delta : -delta,
-                                               fill, sp.ct_val, 1.0, impl_->cfg.fee);
-            impl_->realized[leg.prod] += pnl;
-            impl_->fees += (double)(delta > 0 ? delta : -delta) * fill * sp.ct_val * impl_->cfg.fee;
+            const int sz = delta > 0 ? delta : -delta;
+            const double pnl = tracker_execute(&t, side, sz, fill, sp.ct_val, 1.0, impl_->cfg.fee);
+            impl_->realized[leg.id] += pnl;
+            impl_->fees += (double)sz * fill * sp.ct_val * impl_->cfg.fee;
             if (t.pos == 0) impl_->roundtrips++;
         }
 
-        /* 4. Record the day. */
         const double eq_after = impl_->mark(day);
-        const double pnl = eq_after - prev_eq;
-        pnl_hist.push_back(pnl);
+        pnl_hist.push_back(eq_after - prev_eq);
         eq_hist.push_back(eq_after);
         prev_eq = eq_after;
     }
@@ -209,4 +173,5 @@ void Portfolio::run(double target_vol, PortfolioResult* res) {
         res->sharpe = 0.0;
     }
     daily_pnl_ = pnl_hist;
+    (void)ecfg;
 }

@@ -63,6 +63,12 @@ public:
     /** @return true when the series holds a bar for @p day. */
     bool has(int day) const;
 
+    /** @return Timestamp of the last bar (0 when empty). */
+    Timestamp last_ts() const { return bars_.empty() ? 0 : bars_.back().ts; }
+
+    /** @return true when the series holds a bar at timestamp @p ts. */
+    bool has_ts(Timestamp ts) const;
+
     /** @return Number of bars. */
     int size() const { return (int)bars_.size(); }
 

@@ -11,9 +11,52 @@
 #ifndef QAL_TYPES_H
 #define QAL_TYPES_H
 
+
+/**
+ * @brief UTC timestamp in milliseconds, monotonic (int64).
+ *
+ * Dates, minutes and ticks share the same type: a daily bar simply carries the
+ * timestamp of its session end, so comparisons and Series::has() work for any
+ * bar frequency.
+ */
+#if defined(_MSC_VER)
+typedef __int64 Timestamp;
+#else
+typedef long long Timestamp;
+#endif
+
+/** @brief Convert a YYYYMMDD date to its UTC-millisecond timestamp. */
+inline Timestamp ts_from_day(int yyyymmdd) {
+    /* days since epoch via a civil-date formula (proleptic Gregorian) */
+    const int y = yyyymmdd / 10000;
+    const int m = (yyyymmdd / 100) % 100;
+    const int d = yyyymmdd % 100;
+    const int a = (14 - m) / 12;
+    const int yy = y + 4800 - a;
+    const int mm = m + 12 * a - 3;
+    const long jdn = d + (153 * mm + 2) / 5 + 365L * yy + yy / 4 - yy / 100 + yy / 400 - 32045;
+    return (Timestamp)(jdn - 2440588L) * 86400000LL;
+}
+
+/** @brief Date (YYYYMMDD) of a UTC-millisecond timestamp. */
+inline int day_of(Timestamp ts) {
+    const long jdn = (long)(ts / 86400000LL) + 2440588L;
+    const long a = jdn + 32044L;
+    const long b = (4 * a + 3) / 146097L;
+    const long c = a - (146097L * b) / 4;
+    const long d = (4 * c + 3) / 1461L;
+    const long e = c - (1461L * d) / 4;
+    const long m = (5 * e + 2) / 153L;
+    const int day = (int)(e - (153L * m + 2) / 5 + 1);
+    const int month = (int)(m + 3 - 12 * (m / 10));
+    const int year = (int)(100L * b + d - 4800 + m / 10);
+    return year * 10000 + month * 100 + day;
+}
+
 /** @brief One OHLC bar (daily bars in this engine). */
 struct Bar {
-    int    day;      /**< IN/OUT: trading day, e.g. 20261130 */
+    int    day;      /**< IN/OUT: trading day, e.g. 20261130 (derived from ts) */
+    Timestamp ts;    /**< IN/OUT: UTC milliseconds; primary key for any frequency */
     double open;     /**< IN/OUT: open price */
     double high;     /**< IN/OUT: high price */
     double low;      /**< IN/OUT: low price */

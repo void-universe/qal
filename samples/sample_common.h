@@ -2,8 +2,8 @@
  * @file  sample_common.h
  * @brief Shared boilerplate for the sample strategies.
  *
- * Every sample has the same shape:
- *   load a CSV -> build the configs -> run the engine -> print the metrics.
+ * Every sample has the same shape: load a CSV, run the strategy through the
+ * engine, print the metrics.
  */
 #ifndef QAL_SAMPLE_COMMON_H
 #define QAL_SAMPLE_COMMON_H
@@ -12,9 +12,9 @@
 #include <stdlib.h>
 #include <vector>
 
-#include "../include/qal/qal.h"
+#include "../../include/qal/qal.h"
 
-/** @brief Default strategy config (10% margin, 1x capital utilization). */
+/** @brief Default strategy config (0.3 capital utilization, 12% margin). */
 inline StrategyCfg sample_strategy_cfg() {
     StrategyCfg c;
     c.atr_period = 20;

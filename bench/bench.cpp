@@ -76,119 +76,84 @@ static int gen_csv(const char* path, int n, double start_px) {
 /** @brief Does nothing: measures the bare engine loop cost. */
 class Null : public Strategy {
 public:
-    void init(const StrategyCfg&) {}
-    void warmup_bar(const Bar&) {}
-    int on_bar(const Bar&, int, double, Order*, int) { return 0; }
-};
-
-class Hold : public Strategy {
-public:
-    void init(const StrategyCfg&) {}
-    void warmup_bar(const Bar&) {}
-    int on_bar(const Bar&, int position, double, Order* out, int) {
-        if (position != 0) return 0;
-        out[0].side = SIDE_BUY;
-        out[0].offset = OFFSET_OPEN;
-        out[0].size = 1;
-        out[0].type = TYPE_MARKET;
-        out[0].price = 0.0;
-        out[0].lever = 1.0;
-        return 1;
+    void on_bar(Timestamp, const std::vector<Series>&, BookTarget* out) {
+        out->legs.clear();
+        LegTarget leg;
+        leg.id = 0;
+        leg.dir = 0;
+        leg.weight = 0.0;
+        out->legs.push_back(leg);
     }
 };
 
+/** @brief Buy once and hold: near-zero turnover. */
+class Hold : public Strategy {
+public:
+    void on_bar(Timestamp, const std::vector<Series>&, BookTarget* out) {
+        out->legs.clear();
+        LegTarget leg;
+        leg.id = 0;
+        leg.dir = 1;
+        leg.weight = 1.0;
+        out->legs.push_back(leg);
+    }
+};
+
+/** @brief Flip every bar: maximum turnover, worst case for the engine. */
 class Flip : public Strategy {
 public:
     Flip() : n_(0) {}
-    void init(const StrategyCfg&) {}
-    void warmup_bar(const Bar&) {}
-    int on_bar(const Bar&, int position, double, Order* out, int) {
-        out[0].size = 1;
-        out[0].offset = OFFSET_AUTO;
-        out[0].type = TYPE_MARKET;
-        out[0].price = 0.0;
-        out[0].lever = 1.0;
-        out[0].side = (n_++ % 2 == 0) ? SIDE_BUY : SIDE_SELL;
-        return 1;
+    void on_bar(Timestamp, const std::vector<Series>&, BookTarget* out) {
+        out->legs.clear();
+        LegTarget leg;
+        leg.id = 0;
+        leg.dir = (n_++ % 2 == 0) ? 1 : -1;
+        leg.weight = 1.0;
+        out->legs.push_back(leg);
     }
     int n_;
 };
 
-/**
- * @brief 120-bar moving-average crossover.
- *
- * Long while close > SMA(120), short while close < SMA(120).
- * Keeps a running sum, so the per-bar cost is O(1).
- */
+/** @brief 120-bar moving-average crossover (running sum, O(1) per bar). */
 class MA120 : public Strategy {
 public:
-    MA120() : sum_(0.0), n_(0), head_(0), lev_(0.3), ct_(10.0), margin_(0.12),
-              max_sz_(999999.0), lot_sz_(1) {}
+    MA120() : sum_(0.0), n_(0), head_(0), seen_(0) {}
 
-    void init(const StrategyCfg& cfg) {
-        sum_ = 0.0;
-        n_ = 0;
-        head_ = 0;
-        lev_ = cfg.lev;
-        ct_ = cfg.ct_val;
-        margin_ = cfg.margin_ratio;
-        max_sz_ = cfg.max_sz;
-        lot_sz_ = cfg.lot_sz;
-    }
-
-    void warmup_bar(const Bar& bar) {
-        if (n_ < 120) {
-            buf_[n_++] = bar.close;
-            sum_ += bar.close;
-        } else {
-            sum_ -= buf_[head_];
-            buf_[head_] = bar.close;
-            sum_ += bar.close;
-            head_ = (head_ + 1) % 120;
-        }
-    }
-
-    int on_bar(const Bar& bar, int position, double equity, Order* out, int max_orders) {
-        double ma;
-        int want;
-        if (n_ < 120 || max_orders < 1) return 0;
-        ma = sum_ / 120.0;
-        want = (bar.close > ma) ? 1 : -1;
-
-        if (position != 0 && (position > 0 ? 1 : -1) != want) {
-            out[0].side = position > 0 ? SIDE_SELL : SIDE_BUY;
-            out[0].offset = OFFSET_CLOSE;
-            out[0].size = position > 0 ? position : -position;
-            out[0].type = TYPE_MARKET;
-            out[0].price = 0.0;
-            out[0].lever = lev_;
-            return 1;
-        }
-        if (position == 0) {
-            int sz = position_size(equity, lev_, bar.close, ct_, margin_, max_sz_, lot_sz_);
-            if (sz >= lot_sz_) {
-                out[0].side = want > 0 ? SIDE_BUY : SIDE_SELL;
-                out[0].offset = OFFSET_OPEN;
-                out[0].size = sz;
-                out[0].type = TYPE_MARKET;
-                out[0].price = 0.0;
-                out[0].lever = lev_;
-                return 1;
+    void on_bar(Timestamp, const std::vector<Series>& market, BookTarget* out) {
+        const Series& s = market[0];
+        while (seen_ < s.size()) {
+            const double c = s[seen_].close;
+            if (n_ < 120) {
+                buf_[n_++] = c;
+                sum_ += c;
+            } else {
+                sum_ -= buf_[head_];
+                buf_[head_] = c;
+                sum_ += c;
+                head_ = (head_ + 1) % 120;
             }
+            seen_++;
         }
-        return 0;
+        out->legs.clear();
+        LegTarget leg;
+        leg.id = 0;
+        leg.dir = 0;
+        leg.weight = 0.0;
+        if (n_ >= 120) {
+            const double ma = sum_ / 120.0;
+            const double close = s[s.size() - 1].close;
+            leg.dir = (close > ma) ? 1 : -1;
+            leg.weight = 1.0;
+        }
+        out->legs.push_back(leg);
     }
 
 private:
     double buf_[120];
     double sum_;
-    int    n_;
-    int    head_;
-    double lev_;
-    double ct_;
-    double margin_;
-    double max_sz_;
-    int    lot_sz_;
+    int n_;
+    int head_;
+    int seen_;
 };
 
 /* ------------------------------------------------------------------ */
@@ -221,14 +186,18 @@ static double strategy_only_cost(const Series& s, Strategy* strat,
                                  const StrategyCfg& scfg, int repeats) {
     int r, i;
     double best = 1e9;
-    Order out[8];
+    std::vector<Series> market(1);
+    Series acc;
     for (r = 0; r < repeats; r++) {
         double t0, t1;
         strat->init(scfg);
+        acc.clear();
         t0 = now_sec();
         for (i = 0; i < s.size(); i++) {
-            strat->warmup_bar(s[i]);
-            strat->on_bar(s[i], 1, 100000.0, out, 8);
+            acc.push_back(s[i]);
+            market[0] = acc;
+            BookTarget book;
+            strat->on_bar(s[i].ts, market, &book);
         }
         t1 = now_sec();
         if (t1 - t0 < best) best = t1 - t0;

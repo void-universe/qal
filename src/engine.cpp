@@ -1,46 +1,21 @@
 /**
  * @file  engine.cpp
- * @brief Backtest engine implementation (mirrors BacktestEngine.run).
+ * @brief Single-instrument driver: target weight in, next-open fill out.
  */
 #include "../include/qal/engine.h"
-#include "../include/qal/metrics.h"
 #include "../include/qal/exec.h"
+#include "../include/qal/metrics.h"
 
-#include <string.h>
 #include <math.h>
+#include <string.h>
 
-/* Cache hint: pull the bar we will need in a few iterations into L1. */
-#if defined(_MSC_VER)
-#include <intrin.h>
-#define QAL_PREFETCH(p) _mm_prefetch((const char*)(p), _MM_HINT_T0)
-#elif defined(__GNUC__)
-#define QAL_PREFETCH(p) __builtin_prefetch((p), 0, 3)
-#else
-#define QAL_PREFETCH(p) ((void)0)
-#endif
-#define QAL_PREFETCH_DIST 8
-
-/**
- * @brief Constructor.
- * @param[in] s Strategy instance (borrowed, not owned).
- */
 Engine::Engine(Strategy* s) {
     strategy_ = s;
 }
 
-/** @brief Destructor; trades_ is released by std::vector. */
 Engine::~Engine() {
 }
 
-/**
- * @brief Append one fill to the trade log.
- * @param[in] day   Trading day.
- * @param[in] idx   Bar index.
- * @param[in] side  +1 buy, -1 sell.
- * @param[in] size  Lots.
- * @param[in] px    Fill price.
- * @param[in] pnl   Realised P&L.
- */
 void Engine::add_trade(int day, int idx, int side, int size, double px, double pnl) {
     TradeRec t;
     t.day = day;
@@ -53,58 +28,84 @@ void Engine::add_trade(int day, int idx, int side, int size, double px, double p
 }
 
 /**
- * @brief Run the backtest over a bar series.
- * @param[in]  series   Bar series (>= 2 bars).
- * @param[in]  ecfg     Engine parameters.
- * @param[in]  scfg     Strategy parameters.
- * @param[out] res      Aggregate result.
- * @param[out] eq_curve Daily equity, buffer size >= series.size().
- * @param[out] pos_log  Daily position, buffer size >= series.size().
+ * @brief Convert a target weight into lots.
+ *
+ * notional = equity * (lev / margin) * weight, so weight = 1 reproduces the
+ * classic `position_size` formula used by the single-instrument strategies.
  */
+static int lots_from_weight(double equity, double lev, double margin, double weight,
+                            double price, double ct_val, int lot_sz, double max_lots) {
+    double raw, sz;
+    if (price <= 0.0 || ct_val <= 0.0 || lot_sz <= 0 || margin <= 0.0) return 0;
+    raw = equity * (lev / margin) * weight / (price * ct_val);
+    sz = floor(raw / (double)lot_sz + 0.5) * (double)lot_sz;
+    if (sz < 0.0) sz = 0.0;
+    if (sz > max_lots) sz = max_lots;
+    return (int)sz;
+}
+
 void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg& scfg,
                  BtResult* res, double* eq_curve, int* pos_log) {
     PositionTracker tr;
-    Order orders[8];
     const int n = series.size();
-    int i, k;
+    int i;
     double E = ecfg.cap;
     double total_fee = 0.0;
     int roundtrips = 0;
-    int pending_size = 0;
-    int pending_side = 0;
-    int ruins_at = -1;
+
+    int pending_dir = 0;
+    double pending_weight = 0.0;
+    bool has_pending = false;
+    bool sees_bar0 = false;          /* include bar 0 in the market view */
+
+    Series acc;                       /* bars up to and including the current one */
+    std::vector<Series> market(1);
 
     memset(res, 0, sizeof(*res));
     trades_.clear();
-    trades_.reserve((size_t)(n / 2 + 8));   /* amortise the trade-log growth */
     tracker_init(&tr);
     if (n <= 0) return;
 
+    strategy_->init(scfg);
+
     eq_curve[0] = E;
     pos_log[0] = 0;
-    strategy_->warmup_bar(series[0]);      /* bar 0 must also feed the indicators */
 
     for (i = 1; i < n; i++) {
-        if (i + QAL_PREFETCH_DIST < n) QAL_PREFETCH(&series[i + QAL_PREFETCH_DIST]);
-
-        /* Step 1: market orders queued on the previous bar -> fill at today's open. */
-        if (pending_size != 0) {
-            double fill = next_open_fill_px(pending_side, series[i].open, ecfg.slip);
-            double pnl = tracker_execute(&tr, pending_side, pending_size, fill,
-                                         scfg.ct_val, 1.0, ecfg.fee);
-            total_fee += (double)pending_size * fill * scfg.ct_val * ecfg.fee;
-            E += pnl;
-            add_trade(series[i].day, i, pending_side, pending_size, fill, pnl);
-            if (tr.pos == 0) roundtrips++;
-            pending_size = 0;
-            pending_side = 0;
+        /* Step 1: fill the target queued on the previous bar at today's open.
+         * The engine only trades on a direction change or a flat signal, so a
+         * steady target does not churn lots every bar. */
+        if (has_pending) {
+            const int cur_dir = (tr.pos > 0) ? 1 : (tr.pos < 0 ? -1 : 0);
+            if (pending_dir != cur_dir) {
+                const double px = next_open_fill_px(pending_dir >= 0 ? SIDE_BUY : SIDE_SELL,
+                                                    series[i].open, ecfg.slip);
+                const double eq_size = ecfg.cap + (E - ecfg.cap) * ecfg.reinvest;
+                int lots = lots_from_weight(eq_size, scfg.lev, scfg.margin_ratio,
+                                            pending_weight, px, scfg.ct_val,
+                                            scfg.lot_sz, scfg.max_sz);
+                const int target = pending_dir * lots;
+                const int delta = target - tr.pos;
+                if (delta != 0) {
+                    const int side = delta > 0 ? SIDE_BUY : SIDE_SELL;
+                    const double fill = next_open_fill_px(side, series[i].open, ecfg.slip);
+                    const int sz = delta > 0 ? delta : -delta;
+                    const double pnl = tracker_execute(&tr, side, sz, fill, scfg.ct_val,
+                                                       1.0, ecfg.fee);
+                    total_fee += (double)sz * fill * scfg.ct_val * ecfg.fee;
+                    E += pnl;
+                    add_trade(series[i].day, i, side, sz, fill, pnl);
+                    if (tr.pos == 0) roundtrips++;
+                }
+            }
+            has_pending = false;
         }
 
-        /* Step 2: margin liquidation (MMR = margin_ratio * 0.5). */
+        /* Step 2: margin liquidation. */
         if (tr.pos != 0 && tr.avg_ep > 0.0) {
-            double mmr = scfg.margin_ratio * 0.5;
+            const double mmr = scfg.margin_ratio * 0.5;
             double liq_px;
-            int    hit;
+            int hit;
             if (tr.pos > 0) {
                 liq_px = tr.avg_ep * (1.0 - scfg.margin_ratio + mmr);
                 hit = series[i].low <= liq_px;
@@ -113,57 +114,55 @@ void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg&
                 hit = series[i].high >= liq_px;
             }
             if (hit) {
-                int side = tr.pos > 0 ? SIDE_SELL : SIDE_BUY;
-                double fill = next_open_fill_px(side, liq_px, ecfg.slip);
-                int sz = abs(tr.pos);
-                double liq_pnl = tracker_execute(&tr, side, sz, fill, scfg.ct_val,
-                                                 1.0, ecfg.fee);
+                const int side = tr.pos > 0 ? SIDE_SELL : SIDE_BUY;
+                const double fill = next_open_fill_px(side, liq_px, ecfg.slip);
+                const int sz = tr.pos > 0 ? tr.pos : -tr.pos;
+                const double pnl = tracker_execute(&tr, side, sz, fill, scfg.ct_val,
+                                                   1.0, ecfg.fee);
                 total_fee += (double)sz * fill * scfg.ct_val * ecfg.fee;
-                E += liq_pnl;
-                add_trade(series[i].day, i, side, sz, fill, liq_pnl);
+                E += pnl;
+                add_trade(series[i].day, i, side, sz, fill, pnl);
                 roundtrips++;
-                pending_size = 0;
-                pending_side = 0;
+                has_pending = false;
                 eq_curve[i] = E;
                 pos_log[i] = tr.pos;
-                continue;   /* Python skips the rest of the bar after liquidation */
+                continue;
             }
         }
 
-        /* Step 3: update indicators. */
-        strategy_->warmup_bar(series[i]);
-        if (i < ecfg.warmup) {          /* warm-up period: no orders */
-            eq_curve[i] = E;
-            pos_log[i] = tr.pos;
-            continue;
+        /* Step 3: extend the market view and ask the strategy. */
+        if (!sees_bar0) {
+            acc.push_back(series[0]);
+            sees_bar0 = true;
+        }
+        acc.push_back(series[i]);
+        market[0] = acc;
+
+        BookTarget book;
+        strategy_->on_bar(series[i].ts, market, &book);
+
+        if (!book.legs.empty() && book.legs[0].dir != 0) {
+            pending_dir = book.legs[0].dir;
+            pending_weight = book.legs[0].weight;
+            has_pending = true;
+        } else {
+            pending_dir = 0;
+            pending_weight = 0.0;
+            has_pending = true;       /* flat target still has to be applied */
         }
 
-        /* Step 4: ask the strategy for orders. */
-        double eq_size = ecfg.cap + (E - ecfg.cap) * ecfg.reinvest;
-        int n_ord = strategy_->on_bar(series[i], tr.pos, eq_size, orders, 8);
-
-        /* Step 5: queue market orders for the next bar. */
-        for (k = 0; k < n_ord; k++) {
-            if (orders[k].type != TYPE_MARKET) continue;
-            pending_side = orders[k].side;
-            pending_size = orders[k].size;
-        }
         eq_curve[i] = E;
         pos_log[i] = tr.pos;
 
-        /* Ruin: stop trading once equity is exhausted (matches the Python engine). */
-        if (E <= 0.0) {
-            ruins_at = i;
-            break;
-        }
+        if (E <= 0.0) break;
     }
 
     /* End-of-series liquidation. */
     if (tr.pos != 0) {
-        int side = tr.pos > 0 ? SIDE_SELL : SIDE_BUY;
-        int last_sz = abs(tr.pos);
-        double fill = next_open_fill_px(side, series[n - 1].close, ecfg.slip);
-        double pnl = tracker_execute(&tr, side, last_sz, fill, scfg.ct_val, 1.0, ecfg.fee);
+        const int side = tr.pos > 0 ? SIDE_SELL : SIDE_BUY;
+        const int last_sz = tr.pos > 0 ? tr.pos : -tr.pos;
+        const double fill = next_open_fill_px(side, series[n - 1].close, ecfg.slip);
+        const double pnl = tracker_execute(&tr, side, last_sz, fill, scfg.ct_val, 1.0, ecfg.fee);
         total_fee += (double)last_sz * fill * scfg.ct_val * ecfg.fee;
         E += pnl;
         add_trade(series[n - 1].day, n - 1, side, last_sz, fill, pnl);
@@ -180,5 +179,4 @@ void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg&
     res->total_fee = total_fee;
     res->win_rate = 0.0;
     res->final_pos = tr.pos;
-    res->bars = (ruins_at >= 0) ? (ruins_at + 1) : n;   /* stop counting after ruin */
 }

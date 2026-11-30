@@ -56,17 +56,13 @@ static int g_checks = 0;
 /** @brief Buys one lot as soon as it is flat, then holds. */
 class BuyOnce : public Strategy {
 public:
-    void init(const StrategyCfg&) {}
-    void warmup_bar(const Bar&) {}
-    int on_bar(const Bar&, int position, double, Order* out, int) {
-        if (position != 0) return 0;
-        out[0].side = SIDE_BUY;
-        out[0].offset = OFFSET_OPEN;
-        out[0].size = 1;
-        out[0].type = TYPE_MARKET;
-        out[0].price = 0.0;
-        out[0].lever = 1.0;
-        return 1;
+    void on_bar(Timestamp, const std::vector<Series>&, BookTarget* out) {
+        out->legs.clear();
+        LegTarget leg;
+        leg.id = 0;
+        leg.dir = 1;
+        leg.weight = 1.0;
+        out->legs.push_back(leg);
     }
 };
 
@@ -74,11 +70,9 @@ public:
 class Recorder : public Strategy {
 public:
     Recorder() : n_(0) {}
-    void init(const StrategyCfg&) {}
-    void warmup_bar(const Bar&) {}
-    int on_bar(const Bar& bar, int, double, Order*, int) {
-        if (n_ < 64) seen_[n_++] = bar.day;
-        return 0;
+    void on_bar(Timestamp now, const std::vector<Series>& market, BookTarget* out) {
+        if (n_ < 64) seen_[n_++] = day_of(now);
+        out->legs.clear();
     }
     int n_;
     int seen_[64];
@@ -89,18 +83,15 @@ public:
 /* ------------------------------------------------------------------ */
 
 static void test_position_size() {
-    Strategy* s = 0;
-    BuyOnce toy;
-    s = &toy;
-    /* leverage = 0.3/0.12 = 2.5; raw = 100000*2.5/(2000*10) = 12.5 -> 13 lots */
-    CHECK(s->position_size(100000.0, 0.3, 2000.0, 10.0, 0.12, 999999.0, 1) == 13);
+        /* leverage = 0.3/0.12 = 2.5; raw = 100000*2.5/(2000*10) = 12.5 -> 13 lots */
+    CHECK(position_size(100000.0, 0.3, 2000.0, 10.0, 0.12, 999999.0, 1) == 13);
     /* same inputs but a 0.5 lot step -> floor(12.5/0.5)=25 steps -> 12.5 lots */
-    CHECK(s->position_size(100000.0, 0.3, 2000.0, 10.0, 0.12, 999999.0, 2) == 12);
+    CHECK(position_size(100000.0, 0.3, 2000.0, 10.0, 0.12, 999999.0, 2) == 12);
     /* max_sz caps the result */
-    CHECK(s->position_size(1000000.0, 0.3, 2000.0, 10.0, 0.12, 5.0, 1) == 5);
+    CHECK(position_size(1000000.0, 0.3, 2000.0, 10.0, 0.12, 5.0, 1) == 5);
     /* degenerate inputs return 0 */
-    CHECK(s->position_size(100000.0, 0.3, 0.0, 10.0, 0.12, 999999.0, 1) == 0);
-    CHECK(s->position_size(100000.0, 0.3, 2000.0, 10.0, 0.0, 999999.0, 1) == 0);
+    CHECK(position_size(100000.0, 0.3, 0.0, 10.0, 0.12, 999999.0, 1) == 0);
+    CHECK(position_size(100000.0, 0.3, 2000.0, 10.0, 0.0, 999999.0, 1) == 0);
 }
 
 static void test_tracker_roundtrip() {
@@ -413,16 +404,16 @@ static void test_golden_buy_once_no_cost() {
     BuyOnce strat;
     StrategyCfg scfg;
     EngineCfg ecfg;
-    ecfg.cap = 100000.0;
+    ecfg.cap = 1020.0;
     ecfg.fee = 0.0;
     ecfg.slip = 0.0;
     ecfg.warmup = 0;
     ecfg.reinvest = 0.0;
     scfg.atr_period = 20;
     scfg.multiplier = 2.0;
-    scfg.lev = 0.3;
+    scfg.lev = 1.0;
     scfg.ct_val = 1.0;
-    scfg.margin_ratio = 0.12;
+    scfg.margin_ratio = 1.0;
     scfg.max_sz = 999999.0;
     scfg.lot_sz = 1;
     scfg.stop_loss_atr = 0.0;
@@ -439,9 +430,9 @@ static void test_golden_buy_once_no_cost() {
     CHECK(eng.trade_count() == 2);
     CHECK(eng.trades()[0].day == 20260107);   /* bar index 2 -> day 20260107 */
     CHECK_NEAR(eng.trades()[0].price, 102.0, 1e-9);
-    CHECK(eng.trades()[0].size == 1);
+    CHECK(eng.trades()[0].size == 10);
     CHECK_NEAR(eng.trades()[1].price, 104.0, 1e-9);
-    CHECK_NEAR(res.equity_final, 100002.0, 1e-9);
+    CHECK_NEAR(res.equity_final, 1040.0, 1e-9);
     CHECK(res.trades == 2);
     CHECK(res.roundtrips == 1);
 }
@@ -455,13 +446,13 @@ static void test_golden_buy_once_with_slip() {
     BuyOnce strat;
     StrategyCfg scfg;
     EngineCfg ecfg;
-    ecfg.cap = 100000.0;
+    ecfg.cap = 1020.0;
     ecfg.fee = 0.0;
     ecfg.slip = 0.001;      /* 10 bps each way */
     ecfg.warmup = 0;
     ecfg.reinvest = 0.0;
     scfg.ct_val = 1.0;
-    scfg.margin_ratio = 0.12;
+    scfg.margin_ratio = 1.0;
     scfg.max_sz = 999999.0;
     scfg.lot_sz = 1;
     strat.init(scfg);
@@ -475,7 +466,7 @@ static void test_golden_buy_once_with_slip() {
     /* buy at 102*(1.001)=102.102, sell at 104*(1-0.001)=103.896 */
     CHECK_NEAR(eng.trades()[0].price, 102.102, 1e-9);
     CHECK_NEAR(eng.trades()[1].price, 103.896, 1e-9);
-    CHECK_NEAR(res.equity_final, 100000.0 + (103.896 - 102.102), 1e-9);
+    CHECK_NEAR(res.equity_final, 1020.0 + 10.0 * (103.896 - 102.102), 1e-9);
 }
 
 /* ------------------------------------------------------------------ */
@@ -491,13 +482,13 @@ static void test_no_lookahead() {
     Recorder rec;
     StrategyCfg scfg;
     EngineCfg ecfg;
-    ecfg.cap = 100000.0;
+    ecfg.cap = 1020.0;
     ecfg.fee = 0.0;
     ecfg.slip = 0.0;
     ecfg.warmup = 0;
     ecfg.reinvest = 0.0;
     scfg.ct_val = 1.0;
-    scfg.margin_ratio = 0.12;
+    scfg.margin_ratio = 1.0;
     scfg.max_sz = 999999.0;
     scfg.lot_sz = 1;
     rec.init(scfg);
@@ -513,7 +504,7 @@ static void test_no_lookahead() {
     CHECK(rec.seen_[0] == 20260106);
     CHECK(rec.seen_[rec.n_ - 1] == 20260108);
     /* equity never changes before the first fill */
-    CHECK_NEAR(eq[1], 100000.0, 1e-9);
+    CHECK_NEAR(eq[1], 1020.0, 1e-9);
 }
 
 /* ------------------------------------------------------------------ */

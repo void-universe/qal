@@ -17,8 +17,8 @@
  * @param[in] lot_sz       Minimum lot step.
  * @return Number of lots, rounded to @p lot_sz and capped at @p max_sz.
  */
-int Strategy::position_size(double eq, double lev, double price, double ct_val,
-                            double margin_ratio, double max_sz, int lot_sz) const {
+int position_size(double eq, double lev, double price, double ct_val,
+                  double margin_ratio, double max_sz, int lot_sz) {
     double leverage, raw, sz;
     if (price <= 0.0 || ct_val <= 0.0 || lot_sz <= 0 || margin_ratio <= 0.0) return 0;
 

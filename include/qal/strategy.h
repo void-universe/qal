@@ -1,71 +1,68 @@
 /**
  * @file  strategy.h
- * @brief Strategy base class (mirrors strategy/base.py in the Python stack).
+ * @brief The single strategy interface: one bar in, one target book out.
  *
- * The engine calls a strategy once per bar:
- *   1. Strategy::warmup_bar() updates indicators (no orders).
- *   2. Strategy::on_bar() returns orders; the engine fills them at the next open.
+ * A strategy is asked once per bar. For a single-instrument backtest the market
+ * vector holds exactly one Series; for a cross-sectional book it holds many.
+ * The market always contains bars up to and including @p now, so a strategy can
+ * only ever see the past and the present.
  */
 #ifndef QAL_STRATEGY_H
 #define QAL_STRATEGY_H
 
+#include <string>
+#include <vector>
+
+#include "data.h"
 #include "types.h"
 
+/** @brief Contract specification of one instrument. */
+struct LegSpec {
+    double ct_val;       /**< IN: contract multiplier */
+    double margin_ratio; /**< IN: exchange margin ratio */
+    int    lot_sz;       /**< IN: minimum lot step */
+    double max_lots;     /**< IN: hard cap per instrument */
+};
+
+/** @brief Target exposure of one instrument on one bar. */
+struct LegTarget {
+    int    id;           /**< IN: universe index */
+    int    dir;          /**< IN: +1 long, -1 short, 0 flat */
+    double weight;       /**< IN: share of the risk budget (0 = not held) */
+};
+
+/** @brief Target book for one bar. */
+struct BookTarget {
+    int day;                            /**< OUT: filled by the driver */
+    std::vector<LegTarget> legs;        /**< OUT: desired exposures */
+};
+
 /**
- * @brief Abstract strategy interface.
+ * @brief Classic futures sizing helper.
+ * @return lots = round(eq * (lev / margin) / (price * ct_val) / lot_sz) * lot_sz
  */
+int position_size(double eq, double lev, double price, double ct_val,
+                  double margin_ratio, double max_sz, int lot_sz);
+
+/** @brief Abstract strategy: one bar in, one target book out. */
 class Strategy {
 public:
     virtual ~Strategy() {}
 
     /**
-     * @brief Initialise the strategy with its configuration.
+     * @brief Optional hook called once before the run starts.
      * @param[in] cfg Strategy parameters.
      */
-    virtual void init(const StrategyCfg& cfg) = 0;
+    virtual void init(const StrategyCfg& cfg) { (void)cfg; }
 
     /**
-     * @brief Feed one bar into the indicator state.
-     *
-     * Called for every bar, including warm-up bars.
-     *
-     * @param[in] bar Bar to fold into the indicators.
+     * @brief Produce the target book for the current bar.
+     * @param[in]  now    Timestamp of the current bar (UTC ms).
+     * @param[in]  market Universe-indexed bars up to and including @p now.
+     * @param[out] out    Target book; the driver fills `out->day`.
      */
-    virtual void warmup_bar(const Bar& bar) = 0;
-
-    /**
-     * @brief Produce orders for the current bar.
-     *
-     * The engine fills returned market orders at the next bar's open.
-     *
-     * @param[in]  bar        Current bar.
-     * @param[in]  position   Current net position (positive = long, 0 = flat).
-     * @param[in]  equity     Equity used for sizing (cap + pnl * reinvest).
-     * @param[out] out        Buffer receiving the orders.
-     * @param[in]  max_orders Capacity of @p out.
-     * @return Number of orders written to @p out (0 = no action).
-     */
-    virtual int on_bar(const Bar& bar, int position, double equity,
-                       Order* out, int max_orders) = 0;
-
-    /**
-     * @brief Compute the number of lots (mirrors qal.signal.compute_position_size).
-     *
-     * Formula (FUTURES): leverage = lev / margin_ratio;
-     * raw = equity * leverage / (price * ct_val);
-     * size = round(raw / lot_sz) * lot_sz.
-     *
-     * @param[in] eq           Account equity.
-     * @param[in] lev          Capital utilization.
-     * @param[in] price        Entry price.
-     * @param[in] ct_val       Contract multiplier.
-     * @param[in] margin_ratio Exchange margin ratio.
-     * @param[in] max_sz       Upper bound on lots.
-     * @param[in] lot_sz       Minimum lot step.
-     * @return Number of lots, capped at @p max_sz.
-     */
-    int position_size(double eq, double lev, double price, double ct_val,
-                      double margin_ratio, double max_sz, int lot_sz) const;
+    virtual void on_bar(Timestamp now, const std::vector<Series>& market,
+                        BookTarget* out) = 0;
 };
 
 #endif /* QAL_STRATEGY_H */

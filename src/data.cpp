@@ -46,6 +46,7 @@ bool Series::load(const char* path) {
         /* Header or malformed rows are skipped (sscanf needs 5 fields). */
         if (sscanf(line, "%d,%lf,%lf,%lf,%lf", &day, &o, &h, &l, &c) != 5) continue;
         b.day = day;
+        b.ts = ts_from_day(day);
         b.open = o;
         b.high = h;
         b.low = l;
@@ -62,6 +63,15 @@ bool Series::has(int day) const {
     for (i = (int)bars_.size() - 1; i >= 0; --i) {
         if (bars_[i].day == day) return true;
         if (bars_[i].day < day) break;
+    }
+    return false;
+}
+
+bool Series::has_ts(Timestamp ts) const {
+    int i;
+    for (i = (int)bars_.size() - 1; i >= 0; --i) {
+        if (bars_[i].ts == ts) return true;
+        if (bars_[i].ts < ts) break;
     }
     return false;
 }
