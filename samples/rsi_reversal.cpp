@@ -1,26 +1,16 @@
 /**
  * @file  rsi_reversal.cpp
- * @brief Sample strategy: RSI mean reversion (generic textbook rule).
- *
- *   long  when RSI crosses back above the oversold level (30)
- *   short when RSI crosses back below the overbought level (70)
- *   exit  when RSI returns to the neutral zone (50)
+ * @brief Sample strategy: RSI mean reversion, computed incrementally.
  */
 #include "sample_common.h"
 
-#include "../include/qal/ta.h"
+#include "../include/qal/ta_stream.h"
 
-/**
- * @brief RSI reversal strategy driven by a precomputed RSI array.
- */
+/** @brief RSI(14): buy after leaving oversold, sell after leaving overbought. */
 class RsiReversal : public Strategy {
 public:
-    /**
-     * @param[in] rsi Precomputed RSI (one value per bar, NaN while warming up).
-     */
-    explicit RsiReversal(const std::vector<double>& rsi)
-        : rsi_(rsi), idx_(0), prev_(0.0),
-          lev_(0.3), ct_(10.0), margin_(0.12), max_sz_(999999.0), lot_sz_(1) {}
+    RsiReversal() : rsi_(14), prev_(0.0), has_prev_(false),
+                    lev_(0.3), ct_(10.0), margin_(0.12), max_sz_(999999.0), lot_sz_(1) {}
 
     void init(const StrategyCfg& cfg) {
         lev_ = cfg.lev;
@@ -28,30 +18,28 @@ public:
         margin_ = cfg.margin_ratio;
         max_sz_ = cfg.max_sz;
         lot_sz_ = cfg.lot_sz;
-        idx_ = 0;
+        series_.clear();
+        rsi_.reset(14);
         prev_ = 0.0;
+        has_prev_ = false;
     }
 
-    void warmup_bar(const Bar&) { ++idx_; }
+    void warmup_bar(const Bar& bar) {
+        series_.push_back(bar);
+        rsi_.update(bar.close);
+    }
 
     int on_bar(const Bar& bar, int position, double equity, Order* out, int max_orders) {
-        const int i = idx_ - 1;
-        if (max_orders < 1 || i < 0 || i >= (int)rsi_.size()) return 0;
+        if (max_orders < 1 || !rsi_.ready()) return 0;
 
-        const double r = rsi_[i];
-        if (r != r) return 0;                /* NaN: warming up */
-        const double rp = prev_;
+        const double r = rsi_.value();
+        const double rp = has_prev_ ? prev_ : r;
         prev_ = r;
+        has_prev_ = true;
 
-        /* Enter long after dipping below 30 and turning back up. */
-        if (position == 0 && rp <= 30.0 && r > 30.0) {
-            return open_order(bar, equity, +1, out);
-        }
-        /* Enter short after rising above 70 and turning back down. */
-        if (position == 0 && rp >= 70.0 && r < 70.0) {
-            return open_order(bar, equity, -1, out);
-        }
-        /* Exit once the RSI is neutral again. */
+        if (position == 0 && rp <= 30.0 && r > 30.0) return open_order(bar, equity, +1, out);
+        if (position == 0 && rp >= 70.0 && r < 70.0) return open_order(bar, equity, -1, out);
+
         if ((position > 0 && r > 50.0) || (position < 0 && r < 50.0)) {
             out[0].side = position > 0 ? SIDE_SELL : SIDE_BUY;
             out[0].offset = OFFSET_CLOSE;
@@ -77,28 +65,15 @@ private:
         return 1;
     }
 
-    std::vector<double> rsi_;
-    int    idx_;
+    Series series_;
+    TA_RSI rsi_;
     double prev_;
+    bool has_prev_;
     double lev_, ct_, margin_, max_sz_;
-    int    lot_sz_;
+    int lot_sz_;
 };
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        printf("usage: %s bars.csv\n", argv[0]);
-        return 2;
-    }
-
-    Series series;
-    if (!series.load(argv[1])) {
-        printf("cannot read %s\n", argv[1]);
-        return 2;
-    }
-
-    std::vector<double> rsi;
-    TA::rsi(series, 14, rsi);
-
-    RsiReversal strat(rsi);
+    RsiReversal strat;
     return run_sample(&strat, argc, argv);
 }

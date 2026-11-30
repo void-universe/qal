@@ -1,29 +1,20 @@
 /**
  * @file  ma_cross.cpp
- * @brief Sample strategy: moving-average crossover (generic textbook rule).
+ * @brief Sample strategy: moving-average crossover, computed incrementally.
  *
- *   long  while SMA(fast) > SMA(slow)
- *   short while SMA(fast) < SMA(slow)
- *
- * Indicators are precomputed on the whole Series with qal's TA class and the
- * strategy just indexes into them, which is the usual way to reuse TA output.
+ * The bars arrive one at a time: every call to warmup_bar() appends the bar to
+ * the strategy's own Series and advances two streaming SMAs, so the signal in
+ * on_bar() only ever uses data up to the current bar.
  */
 #include "sample_common.h"
 
-#include "../include/qal/ta.h"
+#include "../include/qal/ta_stream.h"
 
-/**
- * @brief MA crossover strategy driven by precomputed SMA arrays.
- */
+/** @brief SMA(20) / SMA(60) crossover, long or short. */
 class MaCross : public Strategy {
 public:
-    /**
-     * @param[in] fast_ma Precomputed fast SMA (one value per bar).
-     * @param[in] slow_ma Precomputed slow SMA (one value per bar).
-     */
-    MaCross(const std::vector<double>& fast_ma, const std::vector<double>& slow_ma)
-        : fast_ma_(fast_ma), slow_ma_(slow_ma), idx_(0),
-          lev_(0.3), ct_(10.0), margin_(0.12), max_sz_(999999.0), lot_sz_(1) {}
+    MaCross() : fast_(20), slow_(60),
+                lev_(0.3), ct_(10.0), margin_(0.12), max_sz_(999999.0), lot_sz_(1) {}
 
     void init(const StrategyCfg& cfg) {
         lev_ = cfg.lev;
@@ -31,20 +22,23 @@ public:
         margin_ = cfg.margin_ratio;
         max_sz_ = cfg.max_sz;
         lot_sz_ = cfg.lot_sz;
-        idx_ = 0;
+        series_.clear();
+        fast_.reset(20);
+        slow_.reset(60);
     }
 
-    /** Every bar is fed here first: keep the index in sync. */
-    void warmup_bar(const Bar&) { ++idx_; }
+    /** Bars arrive here first: append and advance the indicators. */
+    void warmup_bar(const Bar& bar) {
+        series_.push_back(bar);
+        fast_.update(bar.close);
+        slow_.update(bar.close);
+    }
 
     int on_bar(const Bar& bar, int position, double equity, Order* out, int max_orders) {
-        const int i = idx_ - 1;                 /* warmup_bar already advanced */
-        if (max_orders < 1 || i < 0 || i >= (int)fast_ma_.size()) return 0;
+        if (max_orders < 1 || !fast_.ready() || !slow_.ready()) return 0;
 
-        const double f = fast_ma_[i];
-        const double s = slow_ma_[i];
-        if (f != f || s != s) return 0;         /* NaN: not warmed up */
-
+        const double f = fast_.value();
+        const double s = slow_.value();
         const int want = (f > s) ? 1 : -1;
 
         if (position != 0 && (position > 0 ? 1 : -1) != want) {
@@ -72,31 +66,14 @@ public:
     }
 
 private:
-    std::vector<double> fast_ma_;
-    std::vector<double> slow_ma_;
-    int    idx_;
+    Series series_;     /* bars as they arrive (available for ad-hoc TA) */
+    TA_SMA fast_;
+    TA_SMA slow_;
     double lev_, ct_, margin_, max_sz_;
-    int    lot_sz_;
+    int lot_sz_;
 };
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        printf("usage: %s bars.csv\n", argv[0]);
-        return 2;
-    }
-
-    Series series;
-    if (!series.load(argv[1])) {
-        printf("cannot read %s\n", argv[1]);
-        return 2;
-    }
-
-    const int FAST = 20;
-    const int SLOW = 60;
-    std::vector<double> fast_ma, slow_ma;
-    TA::sma(series, FAST, fast_ma);
-    TA::sma(series, SLOW, slow_ma);
-
-    MaCross strat(fast_ma, slow_ma);
+    MaCross strat;
     return run_sample(&strat, argc, argv);
 }

@@ -94,7 +94,8 @@ int main() {
 | `Strategy` | `init()` / `warmup_bar()` / `on_bar()` |
 | `Engine` | drives bars, fills orders, applies costs, liquidates |
 | `Series` | RAII bar container with a CSV loader |
-| `TA` | SMA, EMA, ATR, RSI, channels, stdev, MACD |
+| `TA` | batch indicators: SMA, EMA, ATR, RSI, channels, stdev, MACD, SuperTrend |
+| `TA_SMA`, `TA_ATR`, … | streaming indicators — the ones strategies should use |
 | `PositionTracker` | net position, weighted entry, realised PnL |
 | `BtResult` | equity, CAGR, max drawdown, Sharpe, fees |
 
@@ -104,7 +105,21 @@ guarantee.
 
 ## Samples
 
-Generic textbook rules, no proprietary logic:
+Generic textbook rules, no proprietary logic. Each one appends the bar in
+`warmup_bar()` and advances its streaming indicators, so nothing beyond the
+current bar can leak into a decision:
+
+```cpp
+void warmup_bar(const Bar& bar) {
+    series_.push_back(bar);
+    fast_.update(bar.close);
+}
+int on_bar(const Bar& bar, ...) {
+    if (!fast_.ready()) return 0;
+    const double ma = fast_.value();   // value as of this bar
+    ...
+}
+```
 
 | Binary | Rule |
 | ------ | ---- |

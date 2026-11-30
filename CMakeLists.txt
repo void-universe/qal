@@ -26,6 +26,7 @@ set(QAL_HEADERS
     include/qal/metrics.h
     include/qal/data.h
     include/qal/ta.h
+    include/qal/ta_stream.h
     include/qal/engine.h
     include/qal/qal.h
 )
@@ -38,6 +39,7 @@ set(QAL_SOURCES
     src/data.cpp
     src/ta.cpp
     src/ta_supertrend.cpp
+    src/ta_stream.cpp
     src/strategy.cpp
 )
 

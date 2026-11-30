@@ -16,6 +16,7 @@
  */
 #include "../include/qal/qal.h"
 #include "../include/qal/ta.h"
+#include "../include/qal/ta_stream.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -272,6 +273,134 @@ static void test_ta() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Streaming indicators must match the batch ones bar by bar           */
+/* ------------------------------------------------------------------ */
+
+/** Deterministic 200-bar synthetic series for the equivalence test. */
+static void make_long_series(Series* s) {
+    std::vector<Bar> bars;
+    unsigned seed = 7u;
+    double px = 3000.0;
+    int i;
+    for (i = 0; i < 200; i++) {
+        Bar b;
+        seed = seed * 1103515245u + 12345u;
+        const double u = ((seed >> 16) & 0x7fff) / 32767.0;
+        const double close = px * (1.0 + (u - 0.5) * 0.02);
+        b.day = 20260101 + i;
+        b.open = px;
+        b.high = (px > close ? px : close) * 1.003;
+        b.low = (px < close ? px : close) * 0.997;
+        b.close = close;
+        b.vol = 0.0;
+        bars.push_back(b);
+        px = close;
+    }
+    s->assign(bars);
+}
+
+static void test_stream_matches_batch() {
+    Series s;
+    make_long_series(&s);
+    const int n = s.size();
+
+    {
+        std::vector<double> batch;
+        TA::sma(s, 20, batch);
+        TA_SMA st(20);
+        int i;
+        double worst = 0.0;
+        for (i = 0; i < n; i++) {
+            st.update(s[i].close);
+            if (st.ready()) {
+                const double d = fabs(st.value() - batch[i]);
+                if (d > worst) worst = d;
+            }
+        }
+        CHECK_NEAR(worst, 0.0, 1e-9);
+    }
+    {
+        std::vector<double> batch;
+        TA::ema(s, 20, batch);
+        TA_EMA st(20);
+        int i;
+        double worst = 0.0;
+        for (i = 0; i < n; i++) {
+            st.update(s[i].close);
+            if (st.ready()) {
+                const double d = fabs(st.value() - batch[i]);
+                if (d > worst) worst = d;
+            }
+        }
+        CHECK_NEAR(worst, 0.0, 1e-9);
+    }
+    {
+        std::vector<double> batch;
+        TA::atr(s, 14, batch);
+        TA_ATR st(14);
+        int i;
+        double worst = 0.0;
+        for (i = 0; i < n; i++) {
+            st.update(s[i]);
+            if (st.ready()) {
+                const double d = fabs(st.value() - batch[i]);
+                if (d > worst) worst = d;
+            }
+        }
+        CHECK_NEAR(worst, 0.0, 1e-9);
+    }
+    {
+        std::vector<double> batch;
+        TA::rsi(s, 14, batch);
+        TA_RSI st(14);
+        int i;
+        double worst = 0.0;
+        for (i = 0; i < n; i++) {
+            st.update(s[i].close);
+            if (st.ready()) {
+                const double d = fabs(st.value() - batch[i]);
+                if (d > worst) worst = d;
+            }
+        }
+        CHECK_NEAR(worst, 0.0, 1e-9);
+    }
+    {
+        std::vector<double> hi, lo;
+        TA::highest(s, 55, hi);
+        TA::lowest(s, 55, lo);
+        TA_Highest sh(55);
+        TA_Lowest sl(55);
+        int i;
+        double worst = 0.0;
+        for (i = 0; i < n; i++) {
+            sh.update(s[i]);
+            sl.update(s[i]);
+            if (sh.ready()) {
+                double d = fabs(sh.value() - hi[i]);
+                if (d > worst) worst = d;
+                d = fabs(sl.value() - lo[i]);
+                if (d > worst) worst = d;
+            }
+        }
+        CHECK_NEAR(worst, 0.0, 1e-9);
+    }
+    {
+        std::vector<double> trend, line;
+        TA::supertrend(s, 10, 3.0, trend, line);
+        TA_SuperTrend st(10, 3.0, false);
+        int i;
+        int mismatches = 0;
+        for (i = 0; i < n; i++) {
+            st.update(s[i]);
+            if (!st.ready()) continue;
+            if (fabs(st.trend() - trend[i]) > 1e-12) mismatches++;
+            if (fabs(st.line() - line[i]) > 1e-9) mismatches++;
+        }
+        CHECK(mismatches == 0);
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /* Golden backtests                                                    */
 /* ------------------------------------------------------------------ */
 
@@ -396,6 +525,7 @@ int main() {
     test_metrics();
     test_series_load();
     test_ta();
+    test_stream_matches_batch();
     test_golden_buy_once_no_cost();
     test_golden_buy_once_with_slip();
     test_no_lookahead();

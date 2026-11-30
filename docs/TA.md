@@ -1,7 +1,57 @@
 # QAL technical indicators
 
-`TA` computes indicators on a whole `Series` and returns one value per bar,
-with `NaN` during the warm-up window so callers can simply skip it.
+QAL offers two ways to compute indicators:
+
+| API | Header | Use it for |
+| --- | ------ | ---------- |
+| **Streaming** (`TA_SMA`, `TA_EMA`, `TA_ATR`, `TA_RSI`, `TA_Highest`, `TA_Lowest`, `TA_SuperTrend`) | `qal/ta_stream.h` | strategies — state advances bar by bar, exactly like a live feed |
+| **Batch** (`TA::sma`, `TA::ema`, ...) | `qal/ta.h` | offline research on a fixed series |
+
+**Strategies should use the streaming classes.** Appending the bar in
+`warmup_bar()` and reading the value in `on_bar()` is the only way to guarantee
+that the indicator used for a decision contains nothing beyond the current bar:
+
+```cpp
+class MyStrategy : public Strategy {
+    Series series_;
+    TA_SMA fast_{20}, slow_{60};
+
+    void warmup_bar(const Bar& bar) {          // called once per bar, in order
+        series_.push_back(bar);                // append as it arrives
+        fast_.update(bar.close);
+        slow_.update(bar.close);
+    }
+
+    int on_bar(const Bar& bar, int position, double equity, Order* out, int max_orders) {
+        if (!fast_.ready()) return 0;          // still warming up
+        const double f = fast_.value();        // value as of THIS bar
+        const double s = slow_.value();
+        // ... emit orders
+    }
+};
+```
+
+Every streaming class exposes:
+
+- `update(x)` / `update(bar)` — feed one sample,
+- `ready()` — enough history yet?
+- `value()` / `trend()` / `line()` — the current value, `NaN` while warming up,
+- `reset(period)` — re-arm for a new run.
+
+Cost is O(1) per bar for SMA/EMA/ATR/RSI/SuperTrend and O(period) for the
+channel scans.
+
+> **Why not precompute?** A precomputed array is correct only if every value is
+> causal, and that is easy to break by accident (a centered average, a
+> `shift(-1)`, a normalisation over the whole sample). Building the indicator
+> from the bars seen so far makes the causality structural instead of a promise.
+> The batch functions remain useful for research, and the test suite checks that
+> both paths agree bar by bar (`test_stream_matches_batch`).
+
+## Batch API (research)
+
+`TA::…` computes over a whole `Series` and returns one value per bar, with
+`NaN` during the warm-up window so callers can simply skip it:
 
 ```cpp
 #include "qal/ta.h"

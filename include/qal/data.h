@@ -48,6 +48,15 @@ public:
      */
     void assign(const std::vector<Bar>& bars);
 
+    /** @brief Drop every bar (keeps the object usable). */
+    void clear() { bars_.clear(); }
+
+    /**
+     * @brief Append one bar, as it arrives from the market.
+     * @param[in] bar Bar to append.
+     */
+    void push_back(const Bar& bar) { bars_.push_back(bar); }
+
     /** @return Number of bars. */
     int size() const { return (int)bars_.size(); }
 
