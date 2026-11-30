@@ -89,43 +89,6 @@ static double mark(const Portfolio::Impl* p, int day) {
     return eq;
 }
 
-/** --- MarketView ------------------------------------------------------- */
-
-MarketView::MarketView(const std::map<std::string, Series>* market, int day)
-    : market_(market), day_(day) {}
-
-static int index_of_day(const Series& s, int day) {
-    int i;
-    for (i = 0; i < s.size(); i++) if (s[i].day == day) return i;
-    return -1;
-}
-
-bool MarketView::has(const std::string& prod) const {
-    std::map<std::string, Series>::const_iterator it = market_->find(prod);
-    if (it == market_->end()) return false;
-    return index_of_day(it->second, day_) >= 0;
-}
-
-double MarketView::close_back(const std::string& prod, int back) const {
-    std::map<std::string, Series>::const_iterator it = market_->find(prod);
-    int i;
-    if (it == market_->end()) return 0.0;
-    i = index_of_day(it->second, day_);
-    if (i < 0 || i - back < 0) return 0.0;
-    return it->second[i - back].close;
-}
-
-Bar MarketView::bar(const std::string& prod) const {
-    Bar zero;
-    std::map<std::string, Series>::const_iterator it = market_->find(prod);
-    int i;
-    zero.day = day_; zero.open = zero.high = zero.low = zero.close = 0.0; zero.vol = 0.0;
-    if (it == market_->end()) return zero;
-    i = index_of_day(it->second, day_);
-    if (i < 0) return zero;
-    return it->second[i];
-}
-
 void Portfolio::run(BookStrategy* strat, double target_vol, PortfolioResult* res) {
     /* Materialise the days from the market, then reuse the regular driver. */
     std::vector<BookTarget> books;
@@ -146,9 +109,8 @@ void Portfolio::run(BookStrategy* strat, double target_vol, PortfolioResult* res
         std::vector<BookTarget> sched;
         size_t k;
         for (k = 0; k < books.size(); ++k) {
-            BookTarget book = books[k];
-            MarketView view(&impl_->series, book.day);
-            strat->on_bar(view, &book);
+            BookTarget book;
+            strat->on_bar(books[k].day, impl_->series, &book);
             book.day = books[k].day;
             sched.push_back(book);
         }

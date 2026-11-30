@@ -57,6 +57,12 @@ public:
      */
     void push_back(const Bar& bar) { bars_.push_back(bar); }
 
+    /** @return Trading day of the last bar (0 when empty). */
+    int last_day() const { return bars_.empty() ? 0 : bars_.back().day; }
+
+    /** @return true when the series holds a bar for @p day. */
+    bool has(int day) const;
+
     /** @return Number of bars. */
     int size() const { return (int)bars_.size(); }
 

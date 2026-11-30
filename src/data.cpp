@@ -56,3 +56,12 @@ bool Series::load(const char* path) {
     fclose(f);
     return !bars_.empty();
 }
+
+bool Series::has(int day) const {
+    int i;
+    for (i = (int)bars_.size() - 1; i >= 0; --i) {
+        if (bars_[i].day == day) return true;
+        if (bars_[i].day < day) break;
+    }
+    return false;
+}

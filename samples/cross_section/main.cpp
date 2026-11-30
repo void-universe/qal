@@ -27,15 +27,18 @@ class MomentumBook : public BookStrategy {
 public:
     explicit MomentumBook(const std::vector<std::string>& names) : names_(names) {}
 
-    void on_bar(const MarketView& mkt, BookTarget* out) {
+    void on_bar(int today, const std::map<std::string, Series>& market, BookTarget* out) {
         std::vector<double> score(kProds, 0.0);
         std::vector<int> order(kProds);
         int k, m;
 
         for (k = 0; k < kProds; k++) {
-            const double now = mkt.close_back(names_[k], 0);
-            const double past = mkt.close_back(names_[k], kLookback);
+            const Series& se = market.find(names_[k])->second;
+            const int i = se.size() - 1;
+            const double now = se[i].close;
+            const double past = (i >= kLookback) ? se[i - kLookback].close : 0.0;
             score[k] = (now > 0.0 && past > 0.0) ? now / past - 1.0 : 0.0;
+            if (!se.has(today)) score[k] = 0.0;
             order[k] = k;
         }
         for (k = 0; k < kProds; k++) {

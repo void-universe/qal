@@ -43,37 +43,23 @@ struct LegSpec {
 };
 
 /**
- * @brief Read-only view of the market as of one day.
+ * @brief A portfolio strategy: asked once per day for its target book.
  *
- * Only bars up to and including the current day are reachable, which keeps the
- * same no-look-ahead property as `Engine`.
+ * The market map already contains every bar up to and including @p today, so
+ * the strategy simply reads the tail of each Series. A product that did not
+ * trade today keeps its last bar, which `Series::has(today)` reports.
  */
-class MarketView {
-public:
-    MarketView(const std::map<std::string, Series>* market, int day);
-    int day() const { return day_; }
-    /** @return true when @p prod has a bar on the current day. */
-    bool has(const std::string& prod) const;
-    /** @return close of @p prod @p back bars ago (0 = today), 0 when missing. */
-    double close_back(const std::string& prod, int back) const;
-    /** @return today's bar of @p prod, or a zero bar when missing. */
-    Bar bar(const std::string& prod) const;
-
-private:
-    const std::map<std::string, Series>* market_;
-    int day_;
-};
-
-/** @brief A portfolio strategy: asked once per day for its target book. */
 class BookStrategy {
 public:
     virtual ~BookStrategy() {}
     /**
      * @brief Produce the target book for the current day.
-     * @param[in]  mkt Market view (bars up to today only).
-     * @param[out] out Target book; `out->day` is filled by the portfolio.
+     * @param[in]  today  Current trading day (YYYYMMDD).
+     * @param[in]  market Instrument key -> bars up to today.
+     * @param[out] out    Target book; `out->day` is filled by the portfolio.
      */
-    virtual void on_bar(const MarketView& mkt, BookTarget* out) = 0;
+    virtual void on_bar(int today, const std::map<std::string, Series>& market,
+                        BookTarget* out) = 0;
 };
 
 /** @brief Result of a portfolio run. */
