@@ -451,10 +451,15 @@ static void test_golden_buy_once_with_slip() {
     ecfg.slip = 0.001;      /* 10 bps each way */
     ecfg.warmup = 0;
     ecfg.reinvest = 0.0;
+    scfg.atr_period = 20;
+    scfg.multiplier = 2.0;
+    scfg.lev = 1.0;
     scfg.ct_val = 1.0;
     scfg.margin_ratio = 1.0;
     scfg.max_sz = 999999.0;
     scfg.lot_sz = 1;
+    scfg.stop_loss_atr = 0.0;
+    scfg.cooldown_bars = 0;
     strat.init(scfg);
 
     double eq[8];
@@ -464,6 +469,7 @@ static void test_golden_buy_once_with_slip() {
     eng.run(s, ecfg, scfg, &res, eq, pos);
 
     /* buy at 102*(1.001)=102.102, sell at 104*(1-0.001)=103.896 */
+    CHECK(eng.trade_count() == 2);
     CHECK_NEAR(eng.trades()[0].price, 102.102, 1e-9);
     CHECK_NEAR(eng.trades()[1].price, 103.896, 1e-9);
     CHECK_NEAR(res.equity_final, 1020.0 + 10.0 * (103.896 - 102.102), 1e-9);
@@ -487,10 +493,13 @@ static void test_no_lookahead() {
     ecfg.slip = 0.0;
     ecfg.warmup = 0;
     ecfg.reinvest = 0.0;
+    scfg.lev = 1.0;
     scfg.ct_val = 1.0;
     scfg.margin_ratio = 1.0;
     scfg.max_sz = 999999.0;
     scfg.lot_sz = 1;
+    scfg.stop_loss_atr = 0.0;
+    scfg.cooldown_bars = 0;
     rec.init(scfg);
 
     double eq[8];
