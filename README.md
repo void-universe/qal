@@ -92,7 +92,7 @@ weight`), and fills any direction change at the **next bar's open ± slippage**.
 | ---- | ------- |
 | `Bar` | one OHLC bar |
 | `Order` | side, lots, market/limit |
-| `Strategy` | `init()` / `warmup_bar()` / `on_bar()` |
+| `Strategy` | `init()` + the single `on_bar(now, market, out)` hook |
 | `Engine` | drives bars, fills orders, applies costs, liquidates |
 | `Series` | RAII bar container with a CSV loader |
 | `TA` | batch indicators: SMA, EMA, ATR, RSI, channels, stdev, MACD, SuperTrend |
@@ -106,9 +106,9 @@ guarantee.
 
 ## Samples
 
-Generic textbook rules, no proprietary logic. Each one appends the bar in
-`warmup_bar()` and advances its streaming indicators, so nothing beyond the
-current bar can leak into a decision:
+Generic textbook rules, no proprietary logic. Each one appends the new bars in
+`on_bar()` (a `seen_` cursor) and advances its streaming indicators, so nothing
+beyond the current bar can leak into a decision:
 
 ```cpp
 void on_bar(Timestamp now, const std::vector<Series>& market, BookTarget* out) {

@@ -127,7 +127,7 @@ book.run(0.0, &res);        // 0 = 关闭波动率目标
 | ---- | ---- |
 | `Bar` | 一根 OHLC bar |
 | `Order` | 方向、手数、市价/限价 |
-| `Strategy` | `init()` / `warmup_bar()` / `on_bar()` |
+| `Strategy` | `init()` + 唯一的 `on_bar(now, market, out)` 钩子 |
 | `Engine` | 驱动 bar、撮合订单、计成本、强平 |
 | `Series` | RAII 行情容器，带 CSV 读取 |
 | `TA` | 批量指标：SMA、EMA、ATR、RSI、通道、标准差、MACD、SuperTrend |
@@ -138,7 +138,7 @@ book.run(0.0, &res);        // 0 = 关闭波动率目标
 
 策略只能看到当前 bar，返回的市价单在**下一根开盘 ± 滑点**成交 —— 这个顺序就是无前视的全部保证。
 
-指标的**流式**与**批量**两套 API：策略请用流式（`warmup_bar` 里 `update`，`on_bar` 里 `value`），批量版留给离线研究。详见 [docs/TA.md](docs/TA.md)。
+指标的**流式**与**批量**两套 API：策略请用流式（`on_bar` 里用 `seen_` 游标逐 bar `update`，同一调用里读 `value`），批量版留给离线研究。详见 [docs/TA.md](docs/TA.md)。
 
 ## 样例
 

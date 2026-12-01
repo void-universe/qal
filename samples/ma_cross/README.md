@@ -12,4 +12,4 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 
 ## What it demonstrates
 
-Shows two streaming indicators (TA_SMA) advanced bar by bar; warmup_bar() appends the bar to the strategy's own Series.
+Shows two streaming indicators (TA_SMA) advanced bar by bar; on_bar() appends the new bar (a seen_ cursor) to the strategy's own Series.

@@ -7,27 +7,37 @@ QAL offers two ways to compute indicators:
 | **Streaming** (`TA_SMA`, `TA_EMA`, `TA_ATR`, `TA_RSI`, `TA_Highest`, `TA_Lowest`, `TA_SuperTrend`) | `qal/ta_stream.h` | strategies — state advances bar by bar, exactly like a live feed |
 | **Batch** (`TA::sma`, `TA::ema`, ...) | `qal/ta.h` | offline research on a fixed series |
 
-**Strategies should use the streaming classes.** Appending the bar in
-`warmup_bar()` and reading the value in `on_bar()` is the only way to guarantee
-that the indicator used for a decision contains nothing beyond the current bar:
+**Strategies should use the streaming classes.** Feed each new bar in the
+single `on_bar(now, market, out)` hook (a `seen_` cursor over the `market`
+series) and read the value in the same call — the indicator state then contains
+nothing beyond the current bar:
 
 ```cpp
 class MyStrategy : public Strategy {
-    Series series_;
-    TA_SMA fast_{20}, slow_{60};
+public:
+    MyStrategy() : seen_(0), fast_(20), slow_(60) {}
 
-    void warmup_bar(const Bar& bar) {          // called once per bar, in order
-        series_.push_back(bar);                // append as it arrives
-        fast_.update(bar.close);
-        slow_.update(bar.close);
+    void on_bar(Timestamp now, const std::vector<Series>& market, BookTarget* out) {
+        (void)now;
+        const Series& s = market[0];          // single instrument
+        while (seen_ < s.size()) {            // feed only the new bars
+            fast_.update(s[seen_].close);
+            slow_.update(s[seen_].close);
+            ++seen_;
+        }
+        if (!fast_.ready()) return;           // still warming up
+        const double f = fast_.value();       // value as of THIS bar
+        const double sl = slow_.value();
+        LegTarget leg;
+        leg.id = 0;
+        leg.dir = (f > sl) ? +1 : -1;         // target book, not orders
+        leg.weight = 1.0;
+        out->legs.assign(1, leg);
     }
 
-    int on_bar(const Bar& bar, int position, double equity, Order* out, int max_orders) {
-        if (!fast_.ready()) return 0;          // still warming up
-        const double f = fast_.value();        // value as of THIS bar
-        const double s = slow_.value();
-        // ... emit orders
-    }
+private:
+    int seen_;
+    TA_SMA fast_, slow_;
 };
 ```
 
