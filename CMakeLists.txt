@@ -1,7 +1,7 @@
 # QAL - Quant Abstract Layer
 # A dependency-free C++ backtest kernel.
 cmake_minimum_required(VERSION 3.15)
-project(qal VERSION 0.1.0 LANGUAGES CXX)
+project(qal VERSION 0.1.1 LANGUAGES CXX)
 
 # C++98 only: no modern syntax.
 set(CMAKE_CXX_STANDARD 98)
@@ -47,6 +47,16 @@ set(QAL_SOURCES
 
 add_library(qal STATIC ${QAL_SOURCES} ${QAL_HEADERS})
 target_include_directories(qal PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
+include(GNUInstallDirs)
+install(TARGETS qal ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(DIRECTORY include/qal DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES LICENSE README.md DESTINATION .)
+set(CPACK_PACKAGE_NAME "qal")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "QAL backtest framework")
+set(CPACK_GENERATOR "ZIP")
+include(CPack)
 source_group("Header Files" FILES ${QAL_HEADERS})
 source_group("Source Files" FILES ${QAL_SOURCES})
 
