@@ -41,19 +41,30 @@ cmake -S . -B build-vs -G "Visual Studio 17 2022" -A x64
 
 ## 最小示例
 
-策略每根 bar 被调用一次，返回该 bar 的**目标持仓**。单品种就是池子大小为 1：
+策略每根 bar 被调用一次，返回该 bar 的**目标持仓**。最简单的有用规则：收盘价在
+SMA(20) 之上做多、之下做空——`samples/` 里所有样例都是这个形状：
 
 ```cpp
 #include "qal/qal.h"
+#include "qal/ta.h"
 
-class MyStrategy : public Strategy {
+class SmaStrategy : public Strategy {
 public:
     void on_bar(Timestamp now, const std::vector<Series>& market, BookTarget* out) {
         (void)now;
+        const Series& s = market[0];          // 单品种
+        std::vector<double> sma;
+        TA::sma(s, 20, sma);                  // SMA(20)，每根 bar 一个值
+        const double last = sma.back();
+
         LegTarget leg;
-        leg.id = 0;           // 池子下标
-        leg.dir = +1;         // 做多
-        leg.weight = 1.0;     // 用满风险预算
+        leg.id = 0;                           // 池子下标
+        leg.weight = 1.0;                     // 用满风险预算
+        if (last != last)                     // NaN：还在预热
+            leg.dir = 0;
+        else
+            leg.dir = (s[s.size() - 1].close > last) ? +1 : -1;
+
         out->legs.assign(1, leg);
     }
 };
@@ -65,7 +76,7 @@ int main() {
     StrategyCfg scfg = {20, 2.0, 0.3, 10.0, 0.12, 999999.0, 1, 0.0, 0};
     EngineCfg   ecfg = {100000.0, 0.00012, 0.00015, 21, 0.0};
 
-    MyStrategy strat;
+    SmaStrategy strat;
     std::vector<double> eq(series.size() + 1);
     std::vector<int>    pos(series.size() + 1);
     BtResult res;
@@ -82,42 +93,20 @@ int main() {
 
 ## 最小截面示例
 
-单品种策略用 `Engine`；多品种的组合用 `Portfolio`。你只需要给出**每天每个品种的目标方向和权重**，定手、撮合、手续费、汇总损益都由组合层处理：
+多品种组合用 `Portfolio`：同一个 `Strategy` 交给它，`on_bar` 里的 `market` 变成整个
+universe，你返回每天每个品种的目标方向和权重；定手、撮合、手续费、汇总损益都由组合层处理：
 
 ```cpp
-std::map<std::string, Series> market;          // "P0" .. "P7" -> 行情
-std::map<std::string, LegSpec> specs;          // 乘数 / 保证金率 / 最小手数 / 上限
-std::vector<BookTarget> books;
+std::vector<Series> market;          // 按 universe id 排列的行情
+std::vector<LegSpec> specs;          // 对应合约规格：乘数/保证金率/最小手数/上限
 
-for (int d = 20; d < n; d++) {                 // 20 根动量
-    std::vector<std::pair<double, std::string> > rank;
-    for (int k = 0; k < prods; k++)
-        rank.push_back(std::make_pair(
-            market[names[k]][d].close / market[names[k]][d - 20].close - 1.0,
-            names[k]));
-    std::sort(rank.begin(), rank.end());
-
-    BookTarget book;
-    book.day = day[d];
-    for (int k = 0; k < prods; k++) {
-        LegTarget leg;
-        leg.prod   = names[k];
-        leg.dir    = 0;
-        leg.weight = 0.0;
-        book.legs.push_back(leg);
-    }
-    book.legs[index_of(rank.back().second)].dir    = +1;   // 多最强
-    book.legs[index_of(rank.back().second)].weight = 1.0;
-    book.legs[index_of(rank.front().second)].dir    = -1;  // 空最弱
-    book.legs[index_of(rank.front().second)].weight = 1.0;
-    books.push_back(book);
-}
-
-Portfolio book(books, market, specs, ecfg);
+MomentumBook strat;                  // 一个普通 Strategy，见 samples/cross_section
+Portfolio book(market, specs, ecfg);
 PortfolioResult res;
-book.run(0.0, &res);        // 0 = 关闭波动率目标
+book.run(&strat, 0.0, &res);         // 0 = 关闭波动率目标
 ```
 
+`on_bar` 里用 `market[k]` 取第 k 个品种，返回多条 `LegTarget{id, dir, weight}`。
 完整可运行版本（8 个虚构品种、确定性行情）见
 [`samples/cross_section`](samples/cross_section)。
 

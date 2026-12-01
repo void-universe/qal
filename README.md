@@ -46,19 +46,30 @@ cmake -S . -B build-vs -G "Visual Studio 17 2022" -A x64
 ## Minimal example
 
 A strategy is asked once per bar and returns the **target book** for that bar.
-For a single instrument the universe has one element:
+This one buys when the close is above SMA(20) and sells below it — the simplest
+useful rule, and the shape every sample in `samples/` follows:
 
 ```cpp
 #include "qal/qal.h"
+#include "qal/ta.h"
 
-class MyStrategy : public Strategy {
+class SmaStrategy : public Strategy {
 public:
     void on_bar(Timestamp now, const std::vector<Series>& market, BookTarget* out) {
         (void)now;
+        const Series& s = market[0];          // single instrument
+        std::vector<double> sma;
+        TA::sma(s, 20, sma);                  // SMA(20), one value per bar
+        const double last = sma.back();
+
         LegTarget leg;
-        leg.id = 0;           // universe index
-        leg.dir = +1;         // long
-        leg.weight = 1.0;     // full risk budget
+        leg.id = 0;                           // universe index
+        leg.weight = 1.0;                     // full risk budget
+        if (last != last)                     // NaN: still warming up
+            leg.dir = 0;
+        else
+            leg.dir = (s[s.size() - 1].close > last) ? +1 : -1;
+
         out->legs.assign(1, leg);
     }
 };
@@ -70,7 +81,7 @@ int main() {
     StrategyCfg scfg = {20, 2.0, 0.3, 10.0, 0.12, 999999.0, 1, 0.0, 0};
     EngineCfg   ecfg = {100000.0, 0.00012, 0.00015, 21, 0.0};
 
-    MyStrategy strat;
+    SmaStrategy strat;
     std::vector<double> eq(series.size() + 1);
     std::vector<int>    pos(series.size() + 1);
     BtResult res;
@@ -106,25 +117,10 @@ guarantee.
 
 ## Samples
 
-Generic textbook rules, no proprietary logic. Each one appends the new bars in
-`on_bar()` (a `seen_` cursor) and advances its streaming indicators, so nothing
-beyond the current bar can leak into a decision:
-
-```cpp
-void on_bar(Timestamp now, const std::vector<Series>& market, BookTarget* out) {
-    (void)now;
-    const Series& s = market[0];          // single instrument
-    while (seen_ < s.size()) {            // feed only the new bars
-        fast_.update(s[seen_].close);
-        seen_++;
-    }
-    LegTarget leg;
-    leg.id = 0;
-    leg.dir = fast_.ready() ? +1 : 0;     // target long when ready
-    leg.weight = 1.0;
-    out->legs.assign(1, leg);
-}
-```
+Generic textbook rules, no proprietary logic. They all use the same single
+`on_bar` shown above — the only difference is the rule inside it (streaming
+indicators are fed with a `seen_` cursor, so nothing beyond the current bar can
+leak into a decision):
 
 | Binary | Rule |
 | ------ | ---- |
