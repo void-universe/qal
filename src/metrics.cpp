@@ -35,18 +35,27 @@ double calc_mdd(const double* eq, int n) {
  * @return Sharpe ratio, 0 when the sample is too short.
  */
 double calc_sharpe(const double* eq, int n) {
-    double sum = 0.0, sumsq = 0.0, mean, var;
+    double sum = 0.0, mean, var = 0.0, sd, scale;
     int i, m = 0;
     for (i = 1; i < n; i++) {
         if (eq[i - 1] <= 0.0) break;     /* stop at ruin, avoid division by zero */
-        double r = eq[i] / eq[i - 1] - 1.0;
-        sum += r;
-        sumsq += r * r;
+        sum += eq[i] / eq[i - 1] - 1.0;
         m++;
     }
     if (m < 2) return 0.0;
     mean = sum / m;
-    var = sumsq / m - mean * mean;
-    if (var <= 0.0) return 0.0;
-    return mean / sqrt(var) * sqrt(252.0);
+
+    /* Two-pass variance: the one-pass sumsq/m - mean^2 form cancels to a
+     * spurious positive value for (nearly) constant returns under -O3, which
+     * then divides by ~0 and reports a huge Sharpe. */
+    for (i = 1; i <= m; i++) {
+        const double r = eq[i] / eq[i - 1] - 1.0 - mean;
+        var += r * r;
+    }
+    var /= (double)m;
+    if (!(var > 0.0)) return 0.0;
+    sd = sqrt(var);
+    scale = 1.0 + (mean < 0.0 ? -mean : mean);
+    if (!(sd > 1e-12 * scale)) return 0.0;   /* numerically flat series */
+    return mean / sd * sqrt(252.0);
 }
