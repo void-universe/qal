@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <vector>
 
-#include "../../include/qal/qal.h"
+#include "../include/qal/qal.h"
 
 /** @brief Default strategy config (0.3 capital utilization, 12% margin). */
 inline StrategyCfg sample_strategy_cfg() {
