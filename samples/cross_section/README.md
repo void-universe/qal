@@ -7,7 +7,7 @@ Rank 8 synthetic instruments by 20-bar momentum, long the top 2 and short the bo
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
-./build/qal_sample_cross_section  tests/data/simple.csv
+./build/qal_sample_cross_section
 ```
 
 ## What it demonstrates

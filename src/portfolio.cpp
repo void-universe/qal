@@ -70,6 +70,11 @@ void Portfolio::run(Strategy* strat, double target_vol, PortfolioResult* res) {
     std::map<int, int>::const_iterator cit;
     size_t k;
 
+    /* Append-only views: the strategy must only see bars up to today, and each
+     * day only advances the cursor by the new bars (O(N) per day, not O(N*T)). */
+    std::vector<Series> view(impl_->series.size());
+    std::vector<int> cursor(impl_->series.size(), 0);
+
     for (k = 0; k < impl_->series.size(); ++k) {
         int i;
         for (i = 0; i < impl_->series[k].size(); i++) counts[impl_->series[k][i].day]++;
@@ -113,11 +118,12 @@ void Portfolio::run(Strategy* strat, double target_vol, PortfolioResult* res) {
         }
 
         /* Ask the strategy for today's book (it only sees bars up to today). */
-        std::vector<Series> view(impl_->series.size());
         for (k = 0; k < impl_->series.size(); ++k) {
             const Series& full = impl_->series[k];
-            int i;
-            for (i = 0; i < full.size() && full[i].day <= day; ++i) view[k].push_back(full[i]);
+            while (cursor[k] < (int)full.size() && full[cursor[k]].day <= day) {
+                view[k].push_back(full[cursor[k]]);
+                cursor[k]++;
+            }
         }
         BookTarget book;
         strat->on_bar(ts_from_day(day), view, &book);

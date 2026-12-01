@@ -7,6 +7,7 @@
 #include "../include/qal/metrics.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 Engine::Engine(Strategy* s) {
@@ -158,6 +159,17 @@ void Engine::run(const Series& series, const EngineCfg& ecfg, const StrategyCfg&
 
         BookTarget book;
         strategy_->on_bar(series[i].ts, market, &book);
+
+        /* A single-instrument run applies only the first leg. Warn once if a
+         * multi-instrument book is fed to the wrong driver. */
+        if (book.legs.size() > 1) {
+            static bool warned_multi_leg = false;
+            if (!warned_multi_leg) {
+                fprintf(stderr, "qal: Engine applies only book.legs[0]; "
+                                "use Portfolio for multi-instrument books\n");
+                warned_multi_leg = true;
+            }
+        }
 
         if (!book.legs.empty() && book.legs[0].dir != 0) {
             pending_dir = book.legs[0].dir;

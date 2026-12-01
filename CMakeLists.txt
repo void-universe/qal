@@ -1,7 +1,7 @@
 # QAL - Quant Abstract Layer
 # A dependency-free C++ backtest kernel.
 cmake_minimum_required(VERSION 3.15)
-project(qal CXX)
+project(qal VERSION 0.1.0 LANGUAGES CXX)
 
 # C++98 only: no modern syntax.
 set(CMAKE_CXX_STANDARD 98)

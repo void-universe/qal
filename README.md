@@ -97,6 +97,26 @@ int main() {
 The driver sizes the position from the leg weight (`equity * (lev / margin) *
 weight`), and fills any direction change at the **next bar's open ± slippage**.
 
+## Minimal cross-section example
+
+Multi-instrument books use `Portfolio`: the same `Strategy` is handed to it, and
+`on_bar` receives the whole universe in `market` — return the target dir/weight
+per instrument and the portfolio handles sizing, fills, fees and P&L:
+
+```cpp
+std::vector<Series> market;          // bars, indexed by universe id
+std::vector<LegSpec> specs;          // contract specs per universe id
+
+MomentumBook strat;                  // an ordinary Strategy (samples/cross_section)
+Portfolio book(market, specs, ecfg);
+PortfolioResult res;
+book.run(&strat, 0.0, &res);         // 0 = vol targeting off
+```
+
+`on_bar` reads `market[k]` for instrument k and returns several
+`LegTarget{id, dir, weight}` legs. Full runnable version:
+[`samples/cross_section`](samples/cross_section).
+
 ## API at a glance
 
 | Type | Purpose |
@@ -105,6 +125,7 @@ weight`), and fills any direction change at the **next bar's open ± slippage**.
 | `Order` | side, lots, market/limit |
 | `Strategy` | `init()` + the single `on_bar(now, market, out)` hook |
 | `Engine` | drives bars, fills orders, applies costs, liquidates |
+| `Portfolio` | multi-instrument daily book driver (same `Strategy` interface) |
 | `Series` | RAII bar container with a CSV loader |
 | `TA` | batch indicators: SMA, EMA, ATR, RSI, channels, stdev, MACD, SuperTrend |
 | `TA_SMA`, `TA_ATR`, … | streaming indicators — the ones strategies should use |
@@ -114,6 +135,11 @@ weight`), and fills any direction change at the **next bar's open ± slippage**.
 Strategies only ever see the current bar, and returned market orders fill at the
 next bar's **open ± slippage** — that ordering is the whole no-look-ahead
 guarantee.
+
+Only market orders are filled (next open ± slippage); the `Order` limit fields
+are reserved for a future execution model. `EngineCfg.warmup` skips signal
+taking for the first N bars, but a strategy must still guard its own indicators
+with `ready()`.
 
 ## Samples
 
@@ -128,6 +154,7 @@ leak into a decision):
 | `qal_sample_breakout` | Donchian 55-bar channel breakout |
 | `qal_sample_rsi` | RSI(14) oversold/overbought reversal |
 | `qal_sample_supertrend` | SuperTrend (ATR 10, x3.0 — original study defaults) |
+| `qal_sample_cross_section` | 20-bar momentum: long top 2 / short bottom 2 |
 
 ```bash
 ./build/qal_sample_breakout tests/data/simple.csv

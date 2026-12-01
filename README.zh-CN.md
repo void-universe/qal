@@ -127,6 +127,9 @@ book.run(&strat, 0.0, &res);         // 0 = 关闭波动率目标
 
 策略只能看到当前 bar，返回的市价单在**下一根开盘 ± 滑点**成交 —— 这个顺序就是无前视的全部保证。
 
+只撮合市价单（下一根开盘 ± 滑点）；`Order` 的限价字段预留给后续执行模型。`EngineCfg.warmup`
+只跳过前 N 根的信号，策略仍需用 `ready()` 自己挡指标预热。
+
 指标的**流式**与**批量**两套 API：策略请用流式（`on_bar` 里用 `seen_` 游标逐 bar `update`，同一调用里读 `value`），批量版留给离线研究。详见 [docs/TA.md](docs/TA.md)。
 
 ## 样例
@@ -139,6 +142,7 @@ book.run(&strat, 0.0, &res);         // 0 = 关闭波动率目标
 | `qal_sample_breakout` | 55 根 Donchian 通道突破 |
 | `qal_sample_rsi` | RSI(14) 超卖/超买反转 |
 | `qal_sample_supertrend` | SuperTrend（ATR 10、×3.0，原版默认参数） |
+| `qal_sample_cross_section` | 20 根动量：多最强 2 个 / 空最弱 2 个 |
 
 ```bash
 ./build/qal_sample_breakout tests/data/simple.csv

@@ -7,7 +7,7 @@ Long while SMA(20) > SMA(60), short while SMA(20) < SMA(60).
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
-./build/qal_sample_ma_cross  tests/data/simple.csv
+./build/qal_sample_ma  tests/data/simple.csv
 ```
 
 ## What it demonstrates

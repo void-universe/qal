@@ -7,7 +7,7 @@ RSI(14): buy after it leaves oversold (>30), sell after it leaves overbought (<7
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
-./build/qal_sample_rsi_reversal  tests/data/simple.csv
+./build/qal_sample_rsi  tests/data/simple.csv
 ```
 
 ## What it demonstrates
